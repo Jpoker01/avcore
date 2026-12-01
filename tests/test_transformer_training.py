@@ -216,7 +216,7 @@ def test_train_classifier_reports_the_weighted_f1_at_argmax_of_every_epoch(
     argmaxes = iter([[1, 1, 0, 0, 0], [0, 1, 0, 1, 1]])
     scored = []
 
-    def fake_score_pairs(model, tokenizer, pairs_df):
+    def fake_score_pairs(model, tokenizer, pairs_df, *, max_length):
         scores_df = pd.DataFrame(
             {
                 "id": pairs_df["id"].to_numpy(),
@@ -668,6 +668,7 @@ def test_describe_run_rejects_a_trial_param_json_can_not_hold(tokenizer, value):
             None,
             SETTINGS,
             trial,
+            transformer_training.MAX_LENGTH,
         )
 
 
@@ -681,6 +682,7 @@ def test_describe_run_stores_a_numpy_float_trial_param_as_a_float(tokenizer):
         None,
         SETTINGS,
         trial,
+        transformer_training.MAX_LENGTH,
     )
     assert type(run["trial_params"]["x"]) is float
 
@@ -696,8 +698,9 @@ def test_train_classifier_refuses_a_checkpoint_of_another_tokenization(
 ):
     """Another truncation length, truncation side, padding side or vocabulary with the same key is another run - it raises."""
     _train(tokenizer, tmp_path)
+    train_kwargs = {}
     if change == "max_length":
-        monkeypatch.setattr(transformer_training, "MAX_LENGTH", 2048)
+        train_kwargs["max_length"] = 2048
     elif change == "truncation_side":
         monkeypatch.setattr(tokenizer, "truncation_side", "left")
     elif change == "padding_side":
@@ -706,7 +709,7 @@ def test_train_classifier_refuses_a_checkpoint_of_another_tokenization(
         vocabulary = tokenizer.get_vocab()
         monkeypatch.setattr(tokenizer, "get_vocab", lambda: {**vocabulary, "w99": 99})
     with pytest.raises(ValueError, match="other settings or pairs"):
-        _train(tokenizer, tmp_path)
+        _train(tokenizer, tmp_path, **train_kwargs)
 
 
 def test_checkpoints_are_written_every_hour():
@@ -1203,13 +1206,18 @@ def test_train_classifier_equals_the_v1_training_loop(tokenizer, tmp_path):
     assert _same_weights(model, reference)
 
 
-def test_encode_truncates_both_texts_to_max_length(tokenizer, monkeypatch):
-    """Pairs are cut to MAX_LENGTH tokens, the longer text first - as v1 with 4 096."""
+def test_encode_truncates_both_texts_to_max_length(tokenizer):
+    """Pairs are cut to max_length tokens, the longer text first; the default is 4 096."""
     assert transformer_training.MAX_LENGTH == 4096
-    monkeypatch.setattr(transformer_training, "MAX_LENGTH", 9)
+    max_length = 9
     # 10 + 6 words into 6 places - only longest_first cuts both texts (to 3 + 3)
     pair = [" ".join(["w1"] * 10), " ".join(["w2"] * 6)]
-    encoding = transformer_training._encode(tokenizer, [pair], torch.device("cpu"))
+    encoding = transformer_training._encode(
+        tokenizer,
+        [pair],
+        torch.device("cpu"),
+        max_length,
+    )
     expected = tokenizer(
         pair[0],
         pair[1],
@@ -1354,6 +1362,40 @@ def test_score_pairs_scores_one_pair_at_a_time(tokenizer):
         _forward_recording_model(calls), tokenizer, pairs_df
     )
     assert [shape for shape, _ in calls] == [(1, 15), (1, 6), (1, 15)]
+
+
+def test_score_pairs_cuts_every_pair_at_max_length(tokenizer):
+    """A pair longer than max_length is cut to it, a shorter one keeps its length."""
+    pairs_df = _pairs(3, offset=1)
+    pairs_df.at[1, "pair"] = ["w1 w2", "w3"]  # 6 tokens, the others 15
+    max_length = 9
+    calls = []
+    transformer_training.score_pairs(
+        _forward_recording_model(calls),
+        tokenizer,
+        pairs_df,
+        max_length=max_length,
+    )
+    assert [shape for shape, _ in calls] == [(1, 9), (1, 6), (1, 9)]
+
+
+def test_train_classifier_cuts_every_batch_at_max_length(tokenizer, tmp_path):
+    """Every training batch and every validation pair is cut to max_length tokens."""
+    max_length = 9
+    calls = []
+    transformer_training.train_classifier(
+        _forward_recording_model(calls),
+        tokenizer,
+        _pairs(8),
+        SETTINGS,
+        tmp_path,
+        "final",
+        validation_df=_pairs(2, offset=8),
+        max_length=max_length,
+    )
+    lengths = [shape[1] for shape, _ in calls]
+    assert len(lengths) > 0
+    assert max(lengths) == max_length
 
 
 def test_score_pairs_builds_no_gradients(tokenizer):
