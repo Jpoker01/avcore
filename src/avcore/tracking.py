@@ -154,6 +154,8 @@ def collect_run_context(
         raise ValueError(f"Data file names are not unique: {names}")
 
     environment = {
+        "commit": _commit(project_dir),
+        "uv_lock_sha256": _lock_sha256(project_dir),
         "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "python_version": platform.python_version(),
         "platform": platform.platform(),
