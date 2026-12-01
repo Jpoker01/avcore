@@ -1,4 +1,4 @@
-"""Seeded, resumable Optuna studies shared by all notebooks.
+"""Seeded, resumable Optuna studies.
 
 Every study lives in its own SQLite file, runs one trial at a time and stops at
 N_TRIALS finished (complete + pruned) trials. A study killed in the middle of a
@@ -49,7 +49,7 @@ class _StudyWithoutFailedTrials:
 class IgnoreFailedTrialsPruner(BasePruner):
     """Pruner that decides like the given pruner, but ignores failed trials.
 
-    A failed trial (crashed pod, out of memory) never finished, so the values it
+    A failed trial (a crashed process, out of memory) never finished, so the values it
     reported before failing do not compete with the other trials.
     """
 
@@ -85,7 +85,8 @@ def open_study(
     Args:
         study_path: Absolute path of the SQLite file; its stem is the study name.
         pruner: Pruner of the study, not Hyperband; failed trials are hidden from it.
-        seed: Seed of the first trial, stored in the study on creation.
+        seed: Seed of the first trial, stored in the study on creation; trial k uses seed + k,
+            so the seeds of two studies that should differ have to be more than n_trials apart.
 
     Returns:
         The study, maximizing, with the sampler for its next trial.
@@ -168,7 +169,7 @@ def run_study(
     if len(finished_trials) >= n_trials:
         return
     _raise_if_too_many_failures(study, n_trials)
-    # a crashed trial skips the callbacks, so a second call in the same kernel needs a fresh sampler
+    # a crashed trial skips the callbacks, so a second call in the same process needs a fresh sampler
     _reseed_sampler(study)
 
     # used only to store the correct slot number in optuna database

@@ -1,8 +1,8 @@
-"""The six classifiers of the pairwise notebooks - their search spaces, fixed params and predictions.
+"""Six classifiers for pair features - their search spaces, fixed params and predictions.
 
-Every pairwise notebook (BoW and TF-IDF, ISG) tunes the same six classifiers with the same
-search spaces. A classifier decides with its own predict; its score (probability
-of the same author, or the decision function of LinearSVC) is kept for every pair.
+Every classifier is tuned over its own search space, which a caller can replace. A classifier
+decides with its own predict; its score (probability of the same author, or the decision
+function of LinearSVC) is kept for every pair.
 """
 
 from collections.abc import Mapping

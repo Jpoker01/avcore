@@ -1,8 +1,8 @@
 """Training and scoring of the transformer classification heads, resumable after a crash.
 
-A Kubernetes Job pod that is restarted runs the notebook from the top again. The trial that
-was running is repeated with the same hyperparameters (tuning.py), and train_classifier
-continues it from its last checkpoint instead of from the first step.
+A run that is restarted after a crash starts again from the top. The trial that was running
+is repeated with the same hyperparameters (tuning.py), and train_classifier continues it from
+its last checkpoint instead of from the first step.
 """
 
 import hashlib
@@ -114,7 +114,7 @@ def score_pairs(
     *,
     max_length: int,
 ) -> pd.DataFrame:
-    """Score every pair alone, as v1 did, without gradients.
+    """Score every pair alone, one forward pass per pair, without gradients.
 
     Args:
         model: Classifier with 2 labels, 0 = different author, 1 = same author.
@@ -125,7 +125,7 @@ def score_pairs(
 
     Returns:
         One row per pair, in order, with id, same, score (softmax probability of "same author")
-        and argmax (the label with the higher logit, the v1 pruning prediction).
+        and argmax (the label with the higher logit, the prediction of the pruning F1).
     """
     device = next(model.parameters()).device
     was_training = model.training
@@ -197,7 +197,7 @@ def _describe_run(
     run = {
         **asdict(settings),
         "model": model.name_or_path,
-        # the vocabulary, not the folder it was loaded from (another path in every pod)
+        # the vocabulary, not the folder of the tokenizer, so a copied tokenizer still matches
         "tokenizer_vocab_sha256": _sha256(
             json.dumps(tokenizer.get_vocab(), sort_keys=True)
         ),
@@ -473,10 +473,11 @@ def train_classifier(
         model: Freshly loaded classifier with 2 labels, already on its device, before its first
             forward pass (a short input changes the attention modules of BigBird). Seed it with
             transformers.set_seed before from_pretrained - this module seeds only the epoch order.
+            Load it by the same Hub name or path on every restart - it is part of the checkpoint.
         tokenizer: Tokenizer of the model.
         train_df: Training pairs with id, same and pair.
         settings: Hyperparameters of the run.
-        checkpoint_dir: Folder of the checkpoints of one notebook, outside the repo.
+        checkpoint_dir: Folder of the checkpoints of one run.
         checkpoint_key: Name of the run - checkpoint_key_for(trial), or e.g. "final".
         validation_df: Pairs scored after every epoch for pruning; None for the final training.
         trial: Optuna trial the pruning F1 is reported to; needs validation_df. The training time
@@ -498,7 +499,7 @@ def train_classifier(
         optuna.TrialPruned: If the pruner stops the trial after an epoch.
     """
     _check_inputs(model, train_df, settings, validation_df, trial)
-    # the last batch is smaller, as with the v1 DataLoader (drop_last=False)
+    # the last batch is smaller, as with a DataLoader with drop_last=False
     steps_per_epoch = -(-len(train_df) // settings.batch_size)
     optimizer, scheduler = _build_optimizer_and_scheduler(
         model,

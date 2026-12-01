@@ -121,7 +121,8 @@ def _gpu_params() -> dict[str, str]:
 
     import torch
 
-    params["cuda_version"] = str(torch.version.cuda)
+    # CPU builds of torch have no CUDA version
+    params["cuda_version"] = str(torch.version.cuda or "none")
     if torch.cuda.is_available():
         properties = torch.cuda.get_device_properties(0)
         params["cudnn_version"] = str(torch.backends.cudnn.version())

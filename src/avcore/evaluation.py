@@ -1,4 +1,4 @@
-"""Evaluation metrics and the classification threshold search shared by all notebooks."""
+"""Evaluation metrics and the search for the classification threshold."""
 
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass

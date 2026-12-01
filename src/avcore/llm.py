@@ -412,7 +412,7 @@ def prepare_answers_dir(
     A temporary file a killed write left behind is removed - only after the check passed.
 
     Args:
-        answers_dir: Folder of the answers of one run, outside the repository.
+        answers_dir: Folder of the answers of one run.
         run_description: Output of describe_run.
 
     Raises:

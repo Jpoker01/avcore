@@ -1,4 +1,4 @@
-"""Checks and tables that every notebook run needs around its study and its result folder."""
+"""Checks and tables that every run needs around its study and its result folder."""
 
 import json
 import shutil
