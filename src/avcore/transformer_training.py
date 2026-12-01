@@ -95,15 +95,16 @@ def _encode(
     tokenizer: PreTrainedTokenizerBase,
     pairs: Sequence[Sequence[str]],
     device: torch.device,
+    max_length: int,
 ) -> dict[str, torch.Tensor]:
-    """Tokenize text pairs as one padded batch, truncated to MAX_LENGTH tokens."""
+    """Tokenize text pairs as one padded batch, truncated to max_length tokens."""
     encoding = tokenizer(
         [pair[0] for pair in pairs],
         [pair[1] for pair in pairs],
         return_tensors="pt",
         padding=True,
         truncation=True,
-        max_length=MAX_LENGTH,
+        max_length=max_length,
     )
     return encoding.to(device)
 
@@ -112,6 +113,8 @@ def score_pairs(
     model: PreTrainedModel,
     tokenizer: PreTrainedTokenizerBase,
     pairs_df: pd.DataFrame,
+    *,
+    max_length: int = MAX_LENGTH,
 ) -> pd.DataFrame:
     """Score every pair alone, as v1 did, without gradients.
 
@@ -119,6 +122,7 @@ def score_pairs(
         model: Classifier with 2 labels, 0 = different author, 1 = same author.
         tokenizer: Tokenizer of the model.
         pairs_df: Rows with id, same and pair (the two texts).
+        max_length: Tokens of a pair kept by the tokenizer, at most the limit of the model.
 
     Returns:
         One row per pair, in order, with id, same, score (softmax probability of "same author")
@@ -141,7 +145,8 @@ def score_pairs(
                 # every pair in the configured attention, as the saved model scores it - a score
                 # depends only on the weights and its own pair, not on the pairs before it
                 model.base_model.set_attention_type(configured_attention)
-            logits[row] = model(**_encode(tokenizer, [pair], device)).logits[0]
+            encoding = _encode(tokenizer, [pair], device, max_length)
+            logits[row] = model(**encoding).logits[0]
         scores = F.softmax(logits, dim=-1)[:, 1].tolist()
         argmaxes = logits.argmax(dim=-1).tolist()
         if attention_before is not None:
@@ -187,6 +192,7 @@ def _describe_run(
     validation_df: pd.DataFrame | None,
     settings: TrainingSettings,
     trial: optuna.Trial | None,
+    max_length: int,
 ) -> dict:
     """Return everything that decides the trained weights - a checkpoint resumes only an equal run."""
     run = {
@@ -198,7 +204,7 @@ def _describe_run(
         ),
         "truncation_side": tokenizer.truncation_side,
         "padding_side": tokenizer.padding_side,
-        "max_length": MAX_LENGTH,
+        "max_length": max_length,
         # holds the dropout too, when it is set through from_pretrained
         "model_config_sha256": _sha256(model.config.to_json_string()),
         # every submodule with its settings, incl. the p of every nn.Dropout (also one set after loading)
@@ -417,13 +423,14 @@ def _train_step(
     batch_df: pd.DataFrame,
     optimizer: torch.optim.Optimizer,
     scheduler: torch.optim.lr_scheduler.LRScheduler,
+    max_length: int,
 ) -> float:
     """Train on one batch and return its loss."""
     device = next(model.parameters()).device
     # long - cross_entropy rejects the int32 that astype(int) gives on Windows
     labels = torch.tensor(batch_df["same"].to_numpy(), dtype=torch.long, device=device)
     loss = model(
-        **_encode(tokenizer, batch_df["pair"].tolist(), device),
+        **_encode(tokenizer, batch_df["pair"].tolist(), device, max_length),
         labels=labels,
     ).loss
     optimizer.zero_grad()
@@ -455,6 +462,7 @@ def train_classifier(
     trial: optuna.Trial | None = None,
     checkpoint_minutes: float = CHECKPOINT_MINUTES,
     on_step: Callable[..., None] | None = None,
+    max_length: int = MAX_LENGTH,
 ) -> TrainingResult:
     """Fine-tune the classifier with AdamW and a linear warmup schedule, resuming a checkpoint.
 
@@ -478,6 +486,7 @@ def train_classifier(
         on_step: Called after every step with force (True at the last step of an epoch), epoch,
             n_epochs, step, n_steps and loss (the running mean of the epoch); it must not
             touch the model or a random generator.
+        max_length: Tokens of a pair kept by the tokenizer, at most the limit of the model.
 
     Returns:
         The losses, the pruning F1 values, the last validation scores and the training time.
@@ -496,7 +505,15 @@ def train_classifier(
         settings,
         steps_per_epoch,
     )
-    run = _describe_run(model, tokenizer, train_df, validation_df, settings, trial)
+    run = _describe_run(
+        model,
+        tokenizer,
+        train_df,
+        validation_df,
+        settings,
+        trial,
+        max_length,
+    )
     progress = _Progress()
     state = _load_checkpoint(checkpoint_dir, checkpoint_key, run)
     if state is not None:
@@ -545,6 +562,7 @@ def train_classifier(
                 batch_df=batch_df,
                 optimizer=optimizer,
                 scheduler=scheduler,
+                max_length=max_length,
             )
             progress.step += 1
             if on_step is not None:
@@ -561,7 +579,12 @@ def train_classifier(
                 save()
         progress.epoch_losses.append(progress.epoch_loss / steps_per_epoch)
         if validation_df is not None:
-            validation_scores_df = score_pairs(model, tokenizer, validation_df)
+            validation_scores_df = score_pairs(
+                model,
+                tokenizer,
+                validation_df,
+                max_length=max_length,
+            )
             progress.pruning_f1s.append(_compute_pruning_f1(validation_scores_df))
         logger.info(
             f"{checkpoint_key} epoch {progress.epoch + 1} / {settings.epochs} - "
@@ -582,7 +605,12 @@ def train_classifier(
             )
     if validation_df is not None and validation_scores_df is None:
         # resumed after the last epoch - the scores of the restored model
-        validation_scores_df = score_pairs(model, tokenizer, validation_df)
+        validation_scores_df = score_pairs(
+            model,
+            tokenizer,
+            validation_df,
+            max_length=max_length,
+        )
     return TrainingResult(
         epoch_losses=progress.epoch_losses,
         pruning_f1s=progress.pruning_f1s,
