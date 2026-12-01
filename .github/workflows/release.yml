@@ -31,9 +31,10 @@ jobs:
             exit 1
           fi
       - run: uv lock --check
-      - run: uv sync --frozen
-      - run: uv run --frozen ruff check
-      - run: uv run --frozen pytest -m "not cerit"
+      # with the transformer extra, so the tests of avcore.transformer_training run on the CPU
+      - run: uv sync --frozen --extra transformer
+      - run: uv run --frozen --extra transformer ruff check
+      - run: uv run --frozen --extra transformer pytest -m "not needs_downloads"
       - run: uv build
       - name: Import the modules from the wheel
         # avcore.transformer_training is left out, it needs the transformer extra

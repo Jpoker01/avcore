@@ -36,7 +36,7 @@ dev = [
     "scipy-stubs~=1.17.1",
     "pytest",
     "ruff",
-    # the tests of avcore.graph need the extra; the cerit ones also need the model
+    # the tests of avcore.graph need the extra and the model
     "avcore[graph]",
     "en-core-web-sm",
 ]
@@ -65,7 +65,7 @@ packages = ["src/avcore"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
-markers = ["cerit: needs the transformer extra, a GPU, real data or downloaded resources"]
+markers = ["needs_downloads: needs the NLTK data of text2graphapi, which is downloaded separately"]
 
 [tool.ruff]
 target-version = "py311"

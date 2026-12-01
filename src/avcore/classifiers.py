@@ -168,6 +168,8 @@ def build_classifier(
         scaler: Fitted on the fit pairs in front of the classifier when given (a copy of it).
         search_space: The space params come from; None uses CLASSIFIER_SEARCH_SPACES.
         fixed_params: Hyperparameters that are not searched; None uses CLASSIFIER_FIXED_PARAMS.
+            A searched hyperparameter of the same name wins.
+
 
     Returns:
         The classifier, or a pipeline of the scaler and the classifier.
@@ -186,7 +188,8 @@ def build_classifier(
         raise ValueError(
             f"{classifier_name} takes the params {searched_names}, not {sorted(params)}.",
         )
-    all_params = {**params, **fixed_params}
+    # a searched value wins over a fixed one of the same name
+    all_params = {**fixed_params, **params}
     if classifier_name in THREADED_CLASSIFIERS:
         all_params["n_jobs"] = n_jobs
     classifier = CLASSIFIER_CLASSES[classifier_name](**all_params)
