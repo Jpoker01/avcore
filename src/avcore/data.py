@@ -59,7 +59,7 @@ def read_jsonl(path: Path) -> pd.DataFrame:
 
 @dataclass(frozen=True)
 class DatasetSplit:
-    """Train and validation part of the PAN 2020 training pairs.
+    """Train and validation part of the training pairs.
 
     Attributes:
         train_df: Training pairs, in the shuffled order of train_test_split.
@@ -86,7 +86,7 @@ class DatasetCounts:
 
 
 def _read_pair_line(line: str, clean_texts: bool) -> dict[str, str | list[str]]:
-    """Parse one line of a PAN pairs file, optionally cleaning both texts.
+    """Parse one line of a pairs file, optionally cleaning both texts.
 
     Defined at module level, so worker processes can import it.
 
@@ -237,6 +237,9 @@ def build_cleaned_datasets(
         test_truth_path: Truth file of test_pairs_path.
         cleaned_paths: Target file of the train, validation and test split; the
             folders are created if missing.
+        validation_size: Number of training pairs moved to the validation set.
+        random_state: Seed of the train / validation split.
+        workers: Number of processes that clean the texts.
 
     Returns:
         The number of pairs written to each file.
