@@ -326,12 +326,20 @@ def check_prompt_lengths(prompt_tokens: pd.Series, max_model_len: int) -> None:
         )
 
 
+def _sha256_pairs(pairs_df: pd.DataFrame) -> str:
+    """Hash the id and both texts of every pair, in order."""
+    digest = hashlib.sha256()
+    for pair_id, pair in pairs_df[["id", "pair"]].itertuples(index=False):
+        digest.update(json.dumps([str(pair_id), list(pair)]).encode("utf-8"))
+    return digest.hexdigest()
+
+
 def describe_run(
     engine_settings: Mapping[str, object],
     builder: PromptBuilder,
     decoding: DecodingSettings,
     chunk_size: int,
-    pair_ids: Sequence[str],
+    pairs_df: pd.DataFrame,
 ) -> dict[str, object]:
     """Return everything that decides the generated texts - an answers folder resumes only an equal run.
 
@@ -340,7 +348,7 @@ def describe_run(
         builder: Builds the prompt of a pair.
         decoding: Sampling settings of every request.
         chunk_size: Pairs per engine call.
-        pair_ids: Ids of the pairs, in the order they are generated.
+        pairs_df: Rows with id and pair (the two texts), in the order they are generated.
 
     Returns:
         A JSON-serializable description of the run.
@@ -356,8 +364,9 @@ def describe_run(
         "text_token_limit": builder.text_token_limit,
         "decoding": asdict(decoding),
         "chunk_size": chunk_size,
-        "n_pairs": len(pair_ids),
-        "pair_ids_sha256": _sha256_text("\n".join(pair_ids)),
+        "n_pairs": len(pairs_df),
+        # the texts too, so a rebuilt file with the same ids is another run
+        "pairs_sha256": _sha256_pairs(pairs_df),
     }
 
 
