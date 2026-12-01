@@ -1,0 +1,42 @@
+[project]
+name = "avcore"
+version = "0.1.0rc1"
+description = "Building blocks for authorship verification experiments - data loading, features, classifiers, tuning, tracking and evaluation"
+readme = "README.md"
+license = "Unlicense"
+license-files = ["LICENSE"]
+authors = [{ name = "Jiří Pokorný" }]
+requires-python = "==3.11.*"
+dependencies = [
+    "scikit-learn==1.3.2",
+    "numpy<2",
+    "pandas<3",
+    "scipy",
+    "xgboost",
+    "optuna<5",
+    "mlflow",
+    "python-dotenv",
+    "matplotlib",
+    "beautifulsoup4",
+    "networkx",
+    "tqdm",
+]
+
+[project.optional-dependencies]
+# avcore.graph also needs the spaCy model en_core_web_sm, which is not on PyPI
+graph = ["text2graphapi", "spacy>=3.8,<3.9", "nltk"]
+transformer = ["torch", "transformers<5"]
+
+[project.urls]
+Repository = "https://github.com/Jpoker01/avcore"
+
+[dependency-groups]
+dev = [
+    "pandas-stubs~=2.3.3",
+    "scipy-stubs~=1.17.1",
+    "pytest",
+    "ruff",
+    # the tests of avcore.graph need the extra and the model
+    "avcore[graph]",
+    "en-core-web-sm",
+]
