@@ -21,8 +21,15 @@ jobs:
       - uses: astral-sh/setup-uv@v10.3.3
         with:
           version: "0.13.7"
-      - name: Check that the tag ends with the version of pyproject.toml
-        run: test "${GITHUB_REF_NAME#*-}" = "$(uv version --short)"
+      - name: Check the tag against the version of pyproject.toml
+        # a pypi- tag needs a final version, so no release candidate reaches PyPI
+        run: |
+          version="$(uv version --short)"
+          test "${GITHUB_REF_NAME#*-}" = "$version"
+          if [[ "$GITHUB_REF_NAME" == pypi-* && "$version" =~ (a|b|rc|dev)[0-9]+$ ]]; then
+            echo "A pypi- tag needs a final version, not $version"
+            exit 1
+          fi
       - run: uv lock --check
       - run: uv sync --frozen
       - run: uv run --frozen ruff check

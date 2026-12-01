@@ -36,7 +36,7 @@ dev = [
     "scipy-stubs~=1.17.1",
     "pytest",
     "ruff",
-    # the tests of avcore.graph need the extra and the model
+    # the tests of avcore.graph need the extra; the cerit ones also need the model
     "avcore[graph]",
     "en-core-web-sm",
 ]
@@ -46,7 +46,7 @@ environments = [
     "sys_platform == 'linux' and platform_machine == 'x86_64'",
     "sys_platform == 'win32'",
 ]
-# xgboost runs on the CPU here; its NCCL wheel would share libnccl.so.2 with the one of torch
+# xgboost runs on the CPU here, so its 322MB NCCL wheel stays out of the dev environment
 exclude-dependencies = [
     { package = { name = "xgboost" }, dependencies = ["nvidia-nccl-cu12"] },
 ]

@@ -4,10 +4,10 @@ Python building blocks for authorship verification experiments (data loading, te
 
 ## Installation
 
-Python 3.11 is required. Until 0.1.0, pip needs `--pre` to install a release candidate.
+Python 3.11 is required.
 
 ```bash
-pip install --pre avcore
+pip install avcore
 ```
 
 Optional extras:
@@ -15,15 +15,17 @@ Optional extras:
 - `graph` - integrated syntactic graph features (`avcore.graph`); the spaCy model and the NLTK data have to be installed as well:
 
   ```bash
-  pip install --pre "avcore[graph]"
+  pip install "avcore[graph]"
   python -m spacy download en_core_web_sm
   python -m nltk.downloader punkt_tab wordnet
   ```
 
+  Start Python with `PYTHONHASHSEED=0` - `avcore.graph` refuses any other hash seed, because the WordNet synonyms depend on it.
+
 - `transformer` - fine-tuning of transformer models (`avcore.transformer_training`):
 
   ```bash
-  pip install --pre "avcore[transformer]"
+  pip install "avcore[transformer]"
   ```
 
 ## Text cleaning and the Python version
@@ -38,8 +40,8 @@ uv run ruff check
 uv run pytest -m "not cerit"
 ```
 
-Tests marked `cerit` need a GPU, real data or downloaded models and are skipped in CI.
+Tests marked `cerit` need a GPU, real data or downloaded models and are left out by the command above.
 
 ## License
 
-[Unlicense](LICENSE)
+[Unlicense](https://github.com/Jpoker01/avcore/blob/main/LICENSE)
