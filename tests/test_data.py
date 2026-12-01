@@ -412,6 +412,28 @@ def test_build_cleaned_datasets_needs_distinct_file_names(
     assert not output_dir.exists()
     assert not (tmp_path / "validation").exists()
 
+
+def test_build_cleaned_datasets_failed_build_leaves_no_file(tmp_path: Path) -> None:
+    """A build that fails after the test file is written removes it, so it can run again."""
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    raw_files = _write_raw_files(raw_dir)
+    output_dir = tmp_path / "processed"
+    cleaned_paths = _cleaned_paths(output_dir)
+    # more validation pairs than the 10 training pairs, so the split fails after the test file
+    too_large_validation_size = 20
+    with pytest.raises(ValueError):
+        build_cleaned_datasets(
+            train_pairs_path=raw_files.train_pairs,
+            train_truth_path=raw_files.train_truth,
+            test_pairs_path=raw_files.test_pairs,
+            test_truth_path=raw_files.test_truth,
+            cleaned_paths=cleaned_paths,
+            validation_size=too_large_validation_size,
+        )
+    assert list(output_dir.iterdir()) == []
+
+
 @pytest.mark.parametrize("validation_size", [0, None, 2.5])
 def test_build_cleaned_datasets_needs_a_whole_validation_size(
     tmp_path: Path, validation_size: object

@@ -266,7 +266,7 @@ def test_extract_features_from_isg_counts_lemmas_tags_and_relations() -> None:
     assert extract_features_from_isg(graph_of_text) == expected
 
 
-@pytest.mark.cerit
+@pytest.mark.needs_downloads
 def test_load_isg_keeps_tok2vec_and_the_text_length_limit_of_text2graphapi() -> None:
     """The replaced pipeline has tok2vec and accepts texts over spaCy's default 1 000 000 characters."""
     spacy_default_limit = 1_000_000
@@ -651,7 +651,7 @@ def test_build_isg_vectors_records_the_build_run_and_the_nltk_data(
     assert manifest["built_with"] == expected_built_with
 
 
-@pytest.mark.cerit
+@pytest.mark.needs_downloads
 @needs_hash_seed_0
 def test_build_isg_vectors_tags_and_parses_the_words(
     real_text_paths: dict[str, Path],
@@ -671,7 +671,7 @@ def test_build_isg_vectors_tags_and_parses_the_words(
     assert "LEX::the" not in columns
 
 
-@pytest.mark.cerit
+@pytest.mark.needs_downloads
 @needs_hash_seed_0
 def test_build_isg_vectors_keeps_the_features_of_the_training_texts(
     real_text_paths: dict[str, Path],
@@ -706,7 +706,7 @@ def test_build_isg_vectors_keeps_the_features_of_the_training_texts(
     assert vectors.settings == graph.SETTINGS
 
 
-@pytest.mark.cerit
+@pytest.mark.needs_downloads
 @needs_hash_seed_0
 def test_build_isg_vectors_gives_the_same_vectors_in_every_run(
     real_text_paths: dict[str, Path],
@@ -737,7 +737,7 @@ def test_build_isg_vectors_gives_the_same_vectors_in_every_run(
         assert _same_cells(first_split.second, second_split.second)
 
 
-@pytest.mark.cerit
+@pytest.mark.needs_downloads
 @needs_hash_seed_0
 def test_build_isg_vectors_keeps_only_the_root_of_a_text_without_words(
     real_text_paths: dict[str, Path],
