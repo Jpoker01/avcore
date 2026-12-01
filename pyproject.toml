@@ -40,3 +40,39 @@ dev = [
     "avcore[graph]",
     "en-core-web-sm",
 ]
+
+[tool.uv]
+environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'win32'",
+]
+# xgboost runs on the CPU here; its NCCL wheel would share libnccl.so.2 with the one of torch
+exclude-dependencies = [
+    { package = { name = "xgboost" }, dependencies = ["nvidia-nccl-cu12"] },
+]
+
+[tool.uv.sources]
+en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
+
+[build-system]
+# one exact version, so a rebuild of a release gives the same files
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/avcore"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = ["cerit: needs the transformer extra, a GPU, real data or downloaded resources"]
+
+[tool.ruff]
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+# line length is handled by "ruff format"
+ignore = ["E501", "F401"]
+unfixable = ["F401"]
