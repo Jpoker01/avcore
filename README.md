@@ -30,7 +30,7 @@ Optional extras:
 
 ## Text cleaning and the Python version
 
-`clean_text` uses the HTML parser of the Python standard library, which changed in Python 3.11.14. On Python 3.11.6 - 3.11.13 a text with unterminated markup is cleaned as in the thesis ("I love you </3 so much" gives "I love you 3 so much"). On 3.11.14 and newer the text after "<" is dropped ("I love you "). Python 3.11.13 reproduces the thesis cleaning.
+`clean_text` uses the HTML parser of the Python standard library, which changed in Python 3.11.14. On Python 3.11.6 - 3.11.13 a text with unterminated markup is cleaned as in the thesis ("I love you </3 so much" gives "I love you 3 so much"). On 3.11.14 and newer the text after "</" is dropped Python 3.11.13 reproduces the thesis cleaning.
 
 ## Development
 
