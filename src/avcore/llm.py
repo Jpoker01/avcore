@@ -661,13 +661,13 @@ def build_prediction_tables(
             f"Unanswered pairs need a finite score, not {unanswered_score}.",
         )
     answered = (answers_df["status"] == ANSWERED).to_numpy()
-    pred = answers_df["pred"].fillna(unanswered_pred).astype(int).to_numpy()
+    pred = answers_df["pred"].fillna(unanswered_pred).astype("int64").to_numpy()
     score = pred.astype(float)
     score[~answered] = unanswered_score
     predictions_df = pd.DataFrame(
         {
             "id": pairs_df["id"].to_numpy(),
-            "same": pairs_df["same"].astype(int).to_numpy(),
+            "same": pairs_df["same"].astype("int64").to_numpy(),
             "score": score,
             "pred": pred,
         },

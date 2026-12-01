@@ -272,8 +272,8 @@ def build_predictions(
     return pd.DataFrame(
         {
             "id": scores_df["id"],
-            "same": scores_df["same"].astype(int),
+            "same": scores_df["same"].astype("int64"),
             "score": scores_df["score"],
-            "pred": (scores_df["score"] >= threshold).astype(int),
+            "pred": (scores_df["score"] >= threshold).astype("int64"),
         },
     )
