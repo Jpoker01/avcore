@@ -162,6 +162,9 @@ def test_collect_run_context_records_none_without_git_and_lock(
         ("run", {"params": {"note": "x" * 6001}}),
         ("run", {"params": {"f1@0.5": 1}}),
         ("run", {"params": {"a/../b": 1}}),
+        ("run", {"params": {"..": 1}}),
+        ("run", {"params": {".": 1}}),
+        ("run", {"params": {"../a": 1}}),
         ("run", {"metrics": {"/test_f1": 0.9}}),
         (
             "run",
@@ -331,6 +334,15 @@ def test_collect_run_context_rejects_repeated_data_file_names(project_dir, tmp_p
         tracking.collect_run_context(
             project_dir, data_paths
         )
+
+
+def test_collect_run_context_rejects_a_data_file_name_mlflow_refuses(project_dir, tmp_path):
+    """A file name that gives a refused param key stops the run at its start, not at the upload."""
+    data_path = tmp_path / "train+v2.jsonl"
+    data_path.write_text("{}\n")
+    data_paths = [data_path]
+    with pytest.raises(ValueError, match="does not allow"):
+        tracking.collect_run_context(project_dir, data_paths)
 
 
 def test_write_run_files_accepts_missing_values_and_times(tmp_path, context):

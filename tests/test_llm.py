@@ -15,30 +15,8 @@ import pytest
 
 from avcore import llm, tracking
 
-PROMPT_DIR = Path(__file__).resolve().parents[1] / "prompts"
-LLAMA2_TEMPLATE_FILE = "llama2_chat_template.jinja"
-LLAMA2_PROMPT_FILE = "prompt_llama2_v1.json"
-# the format text and the question of the v1 Llama-2 notebook, character for character
-V1_RESPONSE_FORMAT = (
-    "\nRespond with a JSON object including two key elements:\n"
-    "{\n"
-    '  "analysis": Reasoning behind your answer.,\n'
-    '  "answer":  A boolean (True/False) answer.\n'
-    "}\n"
-)
-V1_QUESTION = (
-    "\nVerify if the input texts were written by the same author.\n"
-    "Do not consider topic differences. Focus on grammatical styles. \n"
-    "Analyze the writing styles of the input texts, disregarding the differences in topic "
-    "and content. \n"
-    "Focus on linguistic features such as phrasal verbs, modal verbs, punctuation, rare "
-    "words, affixes, quantities, \n"
-    "humor, sarcasm, typographical errors, and misspellings. \n"
-)
-V1_TEXTS = (
-    " \n        The input texts (Text 1 and Text 2) are delimited with triple backticks. "
-    "```Text 1: {text1}, \n\nText 2: {text2}```\n\n"
-)
+# a real chat template, for the tests with a real tokenizer
+LLAMA2_TEMPLATE_PATH = Path(__file__).resolve().parent / "data" / "llama2_chat_template.jinja"
 BOS = "<s>"
 CHAT_PROMPT = {
     "messages": [
@@ -237,7 +215,7 @@ def chat_builder(tmp_path: Path) -> llm.PromptBuilder:
 @pytest.fixture
 def run_description(chat_builder: llm.PromptBuilder) -> dict:
     """The description of a run of four pairs in chunks of two."""
-    pair_ids = make_pairs(4)["id"].tolist()
+    pairs_df = make_pairs(4)
     decoding = llm.DecodingSettings(temperature=0.0, top_p=1.0, max_tokens=50)
     engine_settings = {"model": "fake"}
     return llm.describe_run(
@@ -245,7 +223,7 @@ def run_description(chat_builder: llm.PromptBuilder) -> dict:
         builder=chat_builder,
         decoding=decoding,
         chunk_size=CHUNK_SIZE,
-        pair_ids=pair_ids,
+        pairs_df=pairs_df,
     )
 
 
@@ -278,17 +256,6 @@ def test_load_prompt_rejects_an_unknown_role(tmp_path: Path) -> None:
     prompt_path = write_prompt_file(tmp_path, content)
     with pytest.raises(ValueError, match="Unknown"):
         llm.load_prompt(prompt_path)
-
-
-def test_shipped_prompt_has_the_v1_llama2_wording() -> None:
-    """The prompt file of the runs holds the v1 Llama-2 format text and question unchanged."""
-    prompt_path = PROMPT_DIR / LLAMA2_PROMPT_FILE
-    prompt = llm.load_prompt(prompt_path)
-    expected_messages = [
-        {"role": "system", "content": V1_RESPONSE_FORMAT},
-        {"role": "user", "content": V1_QUESTION + V1_TEXTS},
-    ]
-    assert prompt.messages == expected_messages
 
 
 @pytest.mark.parametrize(
@@ -511,6 +478,7 @@ def test_count_prompt_tokens_counts_every_pair(chat_builder: llm.PromptBuilder) 
         "seed",
         "chunk_size",
         "pair_order",
+        "pair_text",
     ],
 )
 def test_describe_run_changes_with_each_setting(
@@ -525,13 +493,13 @@ def test_describe_run_changes_with_each_setting(
     builder = llm.PromptBuilder(tokenizer=tokenizer, prompt=prompt)
     decoding = llm.DecodingSettings(temperature=0.0, top_p=1.0, max_tokens=50)
     chunk_size = 2
-    pair_ids = ["a", "b", "c"]
+    pairs_df = make_pairs(3)
     description = llm.describe_run(
         engine_settings=engine_settings,
         builder=builder,
         decoding=decoding,
         chunk_size=chunk_size,
-        pair_ids=pair_ids,
+        pairs_df=pairs_df,
     )
     # a case name without a branch changes nothing, so the assert below fails for it
     if changed_setting == "engine":
@@ -571,15 +539,42 @@ def test_describe_run_changes_with_each_setting(
     elif changed_setting == "chunk_size":
         chunk_size = 3
     elif changed_setting == "pair_order":
-        pair_ids = ["c", "b", "a"]
+        pairs_df = pairs_df.iloc[::-1]
+    elif changed_setting == "pair_text":
+        pairs_df = make_pairs(3)
+        pairs_df.at[0, "pair"] = ["pair-0 alpha beta", "another text"]
     changed_description = llm.describe_run(
         engine_settings=engine_settings,
         builder=builder,
         decoding=decoding,
         chunk_size=chunk_size,
-        pair_ids=pair_ids,
+        pairs_df=pairs_df,
     )
     assert changed_description != description
+
+
+def test_describe_run_accepts_integer_ids(chat_builder: llm.PromptBuilder) -> None:
+    """Integer ids are described like their text, so a run of such ids can be resumed."""
+    decoding = llm.DecodingSettings(temperature=0.0, top_p=1.0, max_tokens=50)
+    engine_settings = {"model": "fake"}
+    text_ids_df = make_pairs(2)
+    text_ids_df["id"] = ["0", "1"]
+    integer_ids_df = text_ids_df.assign(id=[0, 1])
+    text_description = llm.describe_run(
+        engine_settings=engine_settings,
+        builder=chat_builder,
+        decoding=decoding,
+        chunk_size=CHUNK_SIZE,
+        pairs_df=text_ids_df,
+    )
+    integer_description = llm.describe_run(
+        engine_settings=engine_settings,
+        builder=chat_builder,
+        decoding=decoding,
+        chunk_size=CHUNK_SIZE,
+        pairs_df=integer_ids_df,
+    )
+    assert integer_description == text_description
 
 
 class TimedTokenizer(FakeTokenizer):
@@ -1278,7 +1273,7 @@ def test_build_prediction_tables_pass_the_checks_of_the_run_folder(
 def test_real_chat_template_gives_one_begin_token(tmp_path: Path) -> None:
     """The template's own begin token is the only one - the rendered ids get no second one."""
     tokenizer = make_real_tokenizer()
-    chat_template = (PROMPT_DIR / LLAMA2_TEMPLATE_FILE).read_text(encoding="utf-8")
+    chat_template = LLAMA2_TEMPLATE_PATH.read_text(encoding="utf-8")
     prompt = llm.load_prompt(
         write_prompt_file(
             tmp_path,

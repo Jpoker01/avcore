@@ -159,10 +159,8 @@ def test_sum_training_seconds_without_any_stored_time_raises() -> None:
 
 def test_build_predictions_score_equal_to_the_threshold_is_same_author() -> None:
     """A pair is predicted as the same author when its score is at least the threshold."""
-    pairs_df = pd.DataFrame({"id": ["a", "b", "c"]})
-    scores_df = pd.DataFrame(
-        {"id": ["a", "b", "c"], "same": [0, 1, 1], "score": [0.3, 0.5, 0.7]},
-    )
+    pairs_df = pd.DataFrame({"id": ["a", "b", "c"], "same": [0, 1, 1]})
+    scores_df = pd.DataFrame({"id": ["a", "b", "c"], "score": [0.3, 0.5, 0.7]})
     threshold = 0.5
     predictions_df = runs.build_predictions(pairs_df, scores_df, threshold)
     assert predictions_df["pred"].tolist() == [0, 1, 1]
@@ -170,11 +168,10 @@ def test_build_predictions_score_equal_to_the_threshold_is_same_author() -> None
 
 def test_build_predictions_has_the_prediction_columns_and_integer_labels() -> None:
     """The table has exactly the columns of a prediction table, both labels as integers."""
-    pairs_df = pd.DataFrame({"id": ["a", "b"]})
+    pairs_df = pd.DataFrame({"id": ["a", "b"], "same": [True, False]})
     scores_df = pd.DataFrame(
         {
             "id": ["a", "b"],
-            "same": [True, False],
             "score": [0.9, 0.2],
             "argmax": [1, 0],
         },
@@ -184,6 +181,19 @@ def test_build_predictions_has_the_prediction_columns_and_integer_labels() -> No
     assert list(predictions_df.columns) == tracking.PREDICTION_COLUMNS
     assert pd.api.types.is_integer_dtype(predictions_df["same"])
     assert pd.api.types.is_integer_dtype(predictions_df["pred"])
+    assert predictions_df["same"].tolist() == [1, 0]
+    assert predictions_df["score"].tolist() == [0.9, 0.2]
+
+
+def test_build_predictions_takes_id_and_labels_from_the_pairs() -> None:
+    """The true labels come from the pairs, whatever the scores table holds or its index is."""
+    pairs_df = pd.DataFrame({"id": ["a", "b"], "same": [True, False]})
+    scores_df = pd.DataFrame(
+        {"id": ["a", "b"], "same": [False, True], "score": [0.9, 0.2]},
+        index=[7, 3],
+    )
+    threshold = 0.5
+    predictions_df = runs.build_predictions(pairs_df, scores_df, threshold)
     assert predictions_df["same"].tolist() == [1, 0]
     assert predictions_df["score"].tolist() == [0.9, 0.2]
 
