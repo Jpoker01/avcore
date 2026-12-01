@@ -40,7 +40,7 @@ jobs:
         run: >
           uv run --isolated --no-project --python 3.11 --with dist/*.whl python -c
           "import avcore.classifiers, avcore.data, avcore.evaluation, avcore.features,
-          avcore.graph, avcore.llm, avcore.progress, avcore.runs, avcore.tracking,
+          avcore.graph, avcore.llm, avcore.runs, avcore.tracking,
           avcore.tuning"
       - uses: actions/upload-artifact@v7.0.1
         with:

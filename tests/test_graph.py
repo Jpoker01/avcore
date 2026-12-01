@@ -784,16 +784,25 @@ def test_load_isg_vectors_returns_the_written_vectors(tmp_path: Path) -> None:
         assert _same_cells(split.second, expected.second)
 
 
-def test_load_isg_vectors_accepts_a_run_at_another_commit(tmp_path: Path) -> None:
-    """Only graph.py, uv.lock and the data files matter, not the commit of the run."""
+@pytest.mark.parametrize("change", ["commit", "uv.lock", "graph.py"])
+def test_load_isg_vectors_accepts_another_commit_lock_and_graph_py(
+    change: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the settings and the data files matter, not the commit, uv.lock or graph.py."""
     vectors_dir = tmp_path / "isg"
     isg_vectors = _isg_vectors()
     sources = _sources(CONTEXT)
     _write_isg_vectors(vectors_dir, isg_vectors, sources, BUILT_WITH)
-    later_context = RunContext(
-        environment={**CONTEXT.environment, "commit": "c" * 40},
-        packages={},
-    )
+    environment = dict(CONTEXT.environment)
+    if change == "commit":
+        environment["commit"] = "c" * 40
+    elif change == "uv.lock":
+        environment["uv_lock_sha256"] = "c" * 64
+    else:
+        monkeypatch.setattr(graph, "_graph_module_sha256", lambda: "c" * 64)
+    later_context = RunContext(environment=environment, packages={})
 
     loaded = load_isg_vectors(vectors_dir, later_context)
 
@@ -803,10 +812,8 @@ def test_load_isg_vectors_accepts_a_run_at_another_commit(tmp_path: Path) -> Non
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ("uv.lock", "uv_lock_sha256 differs"),
         ("data file", "data_sha256.test.jsonl differs"),
         ("data hash missing", "has no data_sha256.test.jsonl"),
-        ("graph.py", "graph_py_sha256 differs"),
         ("settings", "were built with"),
         ("saved file", "was changed after it was written"),
     ],
@@ -817,20 +824,16 @@ def test_load_isg_vectors_refuses_vectors_of_other_sources(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Vectors built with another graph.py, lock, data or settings, or edited later, are not loaded."""
+    """Vectors built with other data or settings, or edited later, are not loaded."""
     vectors_dir = tmp_path / "isg"
     isg_vectors = _isg_vectors()
     sources = _sources(CONTEXT)
     _write_isg_vectors(vectors_dir, isg_vectors, sources, BUILT_WITH)
     environment = dict(CONTEXT.environment)
-    if change == "uv.lock":
-        environment["uv_lock_sha256"] = "c" * 64
-    elif change == "data file":
+    if change == "data file":
         environment["data_sha256.test.jsonl"] = "c" * 64
     elif change == "data hash missing":
         del environment["data_sha256.test.jsonl"]
-    elif change == "graph.py":
-        monkeypatch.setattr(graph, "_graph_module_sha256", lambda: "c" * 64)
     elif change == "settings":
         other_settings = {**graph.SETTINGS, "apply_prep": False}
         monkeypatch.setattr(graph, "SETTINGS", other_settings)

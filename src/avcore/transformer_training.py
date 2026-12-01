@@ -476,8 +476,8 @@ def train_classifier(
             so far is stored in its user attribute TRAINING_SECONDS_ATTR before every report.
         checkpoint_minutes: Time between two checkpoints inside an epoch.
         on_step: Called after every step with force (True at the last step of an epoch), epoch,
-            n_epochs, step, n_steps and loss (the running mean of the epoch), e.g.
-            ProgressFile.update; it must not touch the model or a random generator.
+            n_epochs, step, n_steps and loss (the running mean of the epoch); it must not
+            touch the model or a random generator.
 
     Returns:
         The losses, the pruning F1 values, the last validation scores and the training time.

@@ -487,8 +487,8 @@ def build_isg_vectors(
         vectors_dir: Absolute folder that does not exist yet.
         context: Output of collect_run_context, with the hashes of the cleaned files.
         workers: Number of worker processes that build the graphs.
-        on_progress: Called after every batch with split, texts_done and texts_total,
-            e.g. ProgressFile.update; it must not touch the vectors.
+        on_progress: Called after every batch with split, texts_done and texts_total;
+            it must not touch the vectors.
 
     Raises:
         RuntimeError: If Python was not started with PYTHONHASHSEED=0.
@@ -535,7 +535,7 @@ def build_isg_vectors(
 
 
 def load_isg_vectors(vectors_dir: Path, context: RunContext) -> PairMatrices:
-    """Load the vectors of build_isg_vectors, only if they were built by the same code on the same data.
+    """Load the vectors of build_isg_vectors, only if they were built with the same settings and data.
 
     Args:
         vectors_dir: Folder written by build_isg_vectors.
@@ -545,9 +545,9 @@ def load_isg_vectors(vectors_dir: Path, context: RunContext) -> PairMatrices:
         The vectors of both texts of every pair of the three splits.
 
     Raises:
-        ValueError: If the settings, graph.py, uv.lock, a cleaned file or a saved file
-            differ from the ones the vectors were built with, or a side does not have
-            one row per pair and one column per feature.
+        ValueError: If the settings, a cleaned file or a saved file differ from the ones
+            the vectors were built with, or a side does not have one row per pair and one
+            column per feature.
     """
     manifest = json.loads((vectors_dir / MANIFEST_FILE).read_text(encoding="utf-8"))
     if manifest["settings"] != SETTINGS:
@@ -560,8 +560,10 @@ def load_isg_vectors(vectors_dir: Path, context: RunContext) -> PairMatrices:
         if key.startswith("data_sha256."):
             data_names.append(key.removeprefix("data_sha256."))
     sources = _sources(context, data_names)
-    for key, value in saved_sources.items():
-        if sources[key] != value:
+    # the graph.py and uv.lock hashes stay in the manifest as a record, they are not compared
+    for name in data_names:
+        key = f"data_sha256.{name}"
+        if sources[key] != saved_sources[key]:
             raise ValueError(f"{key} differs from the one the vectors were built with.")
     for file_name, value in manifest["files"].items():
         if _sha256(vectors_dir / file_name) != value:
