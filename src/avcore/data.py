@@ -230,6 +230,8 @@ def build_cleaned_datasets(
 ) -> DatasetCounts:
     """Build the cleaned train, validation and test jsonl files from the raw pairs files.
 
+    A build that fails removes the files it wrote, so it can be run again.
+
     Args:
         train_pairs_path: Raw pairs file that is split into train and validation.
         train_truth_path: Truth file of train_pairs_path.
@@ -273,28 +275,35 @@ def build_cleaned_datasets(
     for path in cleaned_paths.values():
         path.parent.mkdir(parents=True, exist_ok=True)
 
-    test_df = load_pairs(
-        pairs_path=test_pairs_path,
-        truth_path=test_truth_path,
-        clean_texts=True,
-        workers=workers,
-    )
-    write_pairs_jsonl(test_df, cleaned_paths["test"])
-    test_count = len(test_df)
-    del test_df
+    try:
+        test_df = load_pairs(
+            pairs_path=test_pairs_path,
+            truth_path=test_truth_path,
+            clean_texts=True,
+            workers=workers,
+        )
+        write_pairs_jsonl(test_df, cleaned_paths["test"])
+        test_count = len(test_df)
+        del test_df
 
-    train_full_df = load_pairs(
-        pairs_path=train_pairs_path,
-        truth_path=train_truth_path,
-        clean_texts=True,
-        workers=workers,
-    )
-    split = split_train_validation(
-        train_full_df, validation_size=validation_size, random_state=random_state
-    )
+        train_full_df = load_pairs(
+            pairs_path=train_pairs_path,
+            truth_path=train_truth_path,
+            clean_texts=True,
+            workers=workers,
+        )
+        split = split_train_validation(
+            train_full_df, validation_size=validation_size, random_state=random_state
+        )
 
-    write_pairs_jsonl(split.train_df, cleaned_paths["train"])
-    write_pairs_jsonl(split.validation_df, cleaned_paths["validation"])
+        write_pairs_jsonl(split.train_df, cleaned_paths["train"])
+        write_pairs_jsonl(split.validation_df, cleaned_paths["validation"])
+    except BaseException:
+        # none of the files existed before this call, so a failed build (Ctrl+C included)
+        # removes them and can simply be run again
+        for path in cleaned_paths.values():
+            path.unlink(missing_ok=True)
+        raise
     return DatasetCounts(
         train=len(split.train_df),
         validation=len(split.validation_df),
