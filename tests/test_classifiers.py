@@ -376,6 +376,45 @@ def test_build_classifier_takes_exactly_the_searched_params(
         build_classifier(classifier_name, params, n_jobs=n_jobs)
 
 
+def test_build_classifier_takes_another_search_space_and_fixed_params() -> None:
+    """A given search space decides the accepted params, given fixed params replace the built-in ones."""
+    classifier_name = "logistic_regression"
+    search_space = {"C": ("float_log", 0.1, 10.0)}
+    fixed_params = {"solver": "lbfgs", "max_iter": 50}
+    params = {"C": 0.5}
+    n_jobs = 1
+
+    classifier = build_classifier(
+        classifier_name,
+        params,
+        n_jobs=n_jobs,
+        search_space=search_space,
+        fixed_params=fixed_params,
+    )
+
+    actual_params = classifier.get_params()
+    assert actual_params["C"] == 0.5
+    assert actual_params["solver"] == "lbfgs"
+    assert actual_params["max_iter"] == 50
+    assert actual_params["random_state"] is None
+
+
+def test_build_classifier_refuses_params_outside_the_given_search_space() -> None:
+    """The built-in params of a classifier are refused when another search space is given."""
+    classifier_name = "logistic_regression"
+    search_space = {"C": ("float_log", 0.1, 10.0)}
+    params = {"C": 0.5, "penalty": "l2"}
+    n_jobs = 1
+
+    with pytest.raises(ValueError, match="logistic_regression takes the params"):
+        build_classifier(
+            classifier_name,
+            params,
+            n_jobs=n_jobs,
+            search_space=search_space,
+        )
+
+
 def test_build_classifier_gives_each_pipeline_its_own_scaler_copy(
     pairs_data: PairsData,
 ) -> None:
