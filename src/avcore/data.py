@@ -1,11 +1,12 @@
-"""Loading, cleaning and the train / validation split of the PAN authorship verification pairs.
+"""Loading, cleaning and the train / validation split of authorship verification pairs.
 
-Builds the cleaned jsonl files that every notebook family except the LLMs reads.
+The pairs come in the PAN jsonl format - a pairs file (id, pair of 2 texts) and a truth
+file (id, same) with the label of line i on line i.
 """
 
 import json
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from functools import partial
@@ -17,18 +18,7 @@ from bs4 import BeautifulSoup
 from sklearn.model_selection import train_test_split
 
 PAIR_COLUMNS = ["id", "pair", "same"]
-VALIDATION_SIZE = 2_500
 RANDOM_STATE = 42
-
-TRAIN_PAIRS_FILE = "pan20-authorship-verification-training-large.jsonl"
-TRAIN_TRUTH_FILE = "pan20-authorship-verification-training-large-truth.jsonl"
-
-TEST_PAIRS_FILE = "pan21-authorship-verification-test.jsonl"
-TEST_TRUTH_FILE = "pan21-authorship-verification-test-truth.jsonl"
-
-TRAIN_CLEANED_FILE = "pan20-authorship-verification-training-large-cleaned.jsonl"
-VALIDATION_CLEANED_FILE = "pan20-authorship-verification-validation-large-cleaned.jsonl"
-TEST_CLEANED_FILE = "pan21-authorship-verification-test-cleaned.jsonl"
 
 # [^]] = any character except "]", so every [...] block is removed
 _BRACKET_BLOCK = re.compile(r"\[[^]]*\]")
@@ -42,7 +32,7 @@ def clean_text(text: str) -> str:
     """Remove HTML markup, [...] blocks and every character outside the kept set.
 
     Args:
-        text: One raw PAN text.
+        text: One raw text.
 
     Returns:
         The text with only ASCII letters, digits, whitespace, commas and apostrophes.
@@ -140,13 +130,13 @@ def _parse_pair_lines(
             yield from executor.map(read_line, batch, chunksize=16)
 
 
-def load_pan_pairs(
+def load_pairs(
     pairs_path: Path,
     truth_path: Path,
     clean_texts: bool = False,
     workers: int = 1,
 ) -> pd.DataFrame:
-    """Load a PAN pairs file and its truth file into one DataFrame.
+    """Load a pairs file and its truth file in the PAN jsonl format into one DataFrame.
 
     Line i of the truth file holds the label of line i of the pairs file, so both
     files are read in step and a repeated id never multiplies the rows.
@@ -191,13 +181,13 @@ def load_pan_pairs(
 
 def split_train_validation(
     pairs_df: pd.DataFrame,
-    validation_size: int = VALIDATION_SIZE,
+    validation_size: int,
     random_state: int = RANDOM_STATE,
 ) -> DatasetSplit:
     """Split the training pairs into a training and a validation part.
 
     Args:
-        pairs_df: All PAN 2020 training pairs.
+        pairs_df: All training pairs.
         validation_size: Number of pairs in the validation part.
         random_state: Seed of the shuffle.
 
@@ -229,60 +219,67 @@ def write_pairs_jsonl(pairs_df: pd.DataFrame, path: Path) -> None:
 
 
 def build_cleaned_datasets(
-    raw_dir: Path,
-    output_dir: Path,
-    validation_size: int = VALIDATION_SIZE,
+    train_pairs_path: Path,
+    train_truth_path: Path,
+    test_pairs_path: Path,
+    test_truth_path: Path,
+    cleaned_paths: Mapping[str, Path],
+    validation_size: int,
     random_state: int = RANDOM_STATE,
     workers: int = 1,
 ) -> DatasetCounts:
-    """Builds the cleaned train, validation and test jsonl files from the raw PAN files.
+    """Build the cleaned train, validation and test jsonl files from the raw pairs files.
 
     Args:
-        raw_dir: Folder with the raw PAN pairs and truth files.
-        output_dir: Folder the cleaned files are written to, created if missing.
-        validation_size: Number of training pairs moved to the validation set.
-        random_state: Seed of the train / validation split.
-        workers: Number of processes that clean the texts.
+        train_pairs_path: Raw pairs file that is split into train and validation.
+        train_truth_path: Truth file of train_pairs_path.
+        test_pairs_path: Raw pairs file of the test set.
+        test_truth_path: Truth file of test_pairs_path.
+        cleaned_paths: Target file of the train, validation and test split; the
+            folders are created if missing.
 
     Returns:
         The number of pairs written to each file.
 
     Raises:
+        ValueError: If cleaned_paths does not have exactly the keys train, validation and
+            test, or two splits share a file name.
         FileNotFoundError: If any of the 4 raw files is missing.
         FileExistsError: If any of the cleaned files already exists.
     """
-    train_path = output_dir / TRAIN_CLEANED_FILE
-    validation_path = output_dir / VALIDATION_CLEANED_FILE
-    test_path = output_dir / TEST_CLEANED_FILE
-    raw_paths = [
-        raw_dir / TRAIN_PAIRS_FILE,
-        raw_dir / TRAIN_TRUTH_FILE,
-        raw_dir / TEST_PAIRS_FILE,
-        raw_dir / TEST_TRUTH_FILE,
-    ]
+    if set(cleaned_paths) != {"train", "validation", "test"}:
+        raise ValueError(
+            "cleaned_paths needs exactly the keys train, validation and test."
+        )
+    # collect_run_context identifies the data files by their file names
+    file_names = {path.name for path in cleaned_paths.values()}
+    if len(file_names) != 3:
+        raise ValueError("Every split needs its own cleaned file name.")
+    raw_paths = [train_pairs_path, train_truth_path, test_pairs_path, test_truth_path]
     # checked before any work, so a missing input or an old output stops the build
     # before anything is written
     for path in raw_paths:
         if not path.exists():
             raise FileNotFoundError(f"{path} does not exist.")
-    for path in (train_path, validation_path, test_path):
+    for path in cleaned_paths.values():
         if path.exists():
             raise FileExistsError(f"{path} already exists.")
-    output_dir.mkdir(parents=True, exist_ok=True)
+    for path in cleaned_paths.values():
+        path.parent.mkdir(parents=True, exist_ok=True)
 
-    test_df = load_pan_pairs(
-        pairs_path=raw_dir / TEST_PAIRS_FILE,
-        truth_path=raw_dir / TEST_TRUTH_FILE,
+    test_df = load_pairs(
+        pairs_path=test_pairs_path,
+        truth_path=test_truth_path,
         clean_texts=True,
         workers=workers,
     )
-    write_pairs_jsonl(test_df, test_path)
+    write_pairs_jsonl(test_df, cleaned_paths["test"])
     test_count = len(test_df)
     del test_df
 
-    train_full_df = load_pan_pairs(
-        pairs_path=raw_dir / TRAIN_PAIRS_FILE,
-        truth_path=raw_dir / TRAIN_TRUTH_FILE,
+    train_full_df = load_pairs(
+        pairs_path=train_pairs_path,
+        truth_path=train_truth_path,
         clean_texts=True,
         workers=workers,
     )
@@ -290,8 +287,8 @@ def build_cleaned_datasets(
         train_full_df, validation_size=validation_size, random_state=random_state
     )
 
-    write_pairs_jsonl(split.train_df, train_path)
-    write_pairs_jsonl(split.validation_df, validation_path)
+    write_pairs_jsonl(split.train_df, cleaned_paths["train"])
+    write_pairs_jsonl(split.validation_df, cleaned_paths["validation"])
     return DatasetCounts(
         train=len(split.train_df),
         validation=len(split.validation_df),
