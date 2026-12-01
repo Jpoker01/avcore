@@ -1,6 +1,7 @@
 """Tests of avcore.transformer_training on a tiny random BERT - CPU only, no downloads."""
 
 import dataclasses
+import inspect
 import io
 import re
 import struct
@@ -9,7 +10,6 @@ import zipfile
 
 import pytest
 
-pytestmark = pytest.mark.cerit
 torch = pytest.importorskip("torch")
 transformers = pytest.importorskip("transformers")
 
@@ -25,6 +25,8 @@ from avcore.data import RANDOM_STATE  # noqa: E402
 from avcore.tuning import open_study, run_study  # noqa: E402
 
 WORDS = [f"w{index}" for index in range(40)]
+# the token limit of the tests, above every test pair
+MAX_LENGTH = 4096
 # 8 pairs / batch size 3 = 3 steps per epoch (the last batch has 2 pairs)
 SETTINGS = transformer_training.TrainingSettings(
     learning_rate=1e-3,
@@ -125,6 +127,7 @@ def _train(
     settings=SETTINGS,
     train_df=None,
     dropout=0.1,
+    max_length=MAX_LENGTH,
     **kwargs,
 ):
     """Train a fresh tiny model, return it and the TrainingResult."""
@@ -136,6 +139,7 @@ def _train(
         settings,
         checkpoint_dir,
         key,
+        max_length=max_length,
         **kwargs,
     )
     return model, result
@@ -161,7 +165,12 @@ def test_score_pairs_returns_the_softmax_score_and_the_argmax(tokenizer, trainin
             parameter.copy_(torch.randn(parameter.shape, generator=generator) * 0.5)
     pairs_df = _pairs(6, offset=1)
     model.train(training)
-    scores_df = transformer_training.score_pairs(model, tokenizer, pairs_df)
+    scores_df = transformer_training.score_pairs(
+        model,
+        tokenizer,
+        pairs_df,
+        max_length=MAX_LENGTH,
+    )
     assert (
         model.training == training
     )  # training goes on with dropout after the validation pass
@@ -260,6 +269,7 @@ def test_train_classifier_reports_the_mean_loss_of_every_epoch(tokenizer, tmp_pa
         SETTINGS,
         tmp_path,
         "final",
+        max_length=MAX_LENGTH,
     )
     assert len(batch_losses) == 8
     assert result.epoch_losses == pytest.approx(
@@ -442,6 +452,7 @@ def test_repeated_trial_resumes_and_reports_its_epochs_again(
             transformer_training.checkpoint_key_for(trial),
             validation_df=validation_df,
             trial=trial,
+            max_length=MAX_LENGTH,
         )
         return result.pruning_f1s[-1]
 
@@ -492,6 +503,7 @@ def test_repeated_trial_gets_the_pruning_decisions_of_an_uninterrupted_study(
             transformer_training.checkpoint_key_for(trial),
             validation_df=_pairs(4, offset=2),
             trial=trial,
+            max_length=MAX_LENGTH,
         )
         return result.pruning_f1s[-1]
 
@@ -668,7 +680,7 @@ def test_describe_run_rejects_a_trial_param_json_can_not_hold(tokenizer, value):
             None,
             SETTINGS,
             trial,
-            transformer_training.MAX_LENGTH,
+            MAX_LENGTH,
         )
 
 
@@ -682,7 +694,7 @@ def test_describe_run_stores_a_numpy_float_trial_param_as_a_float(tokenizer):
         None,
         SETTINGS,
         trial,
-        transformer_training.MAX_LENGTH,
+        MAX_LENGTH,
     )
     assert type(run["trial_params"]["x"]) is float
 
@@ -741,6 +753,7 @@ def test_train_classifier_rejects_a_model_without_2_labels(tokenizer, tmp_path):
             SETTINGS,
             tmp_path,
             "final",
+            max_length=MAX_LENGTH,
         )
 
 
@@ -1084,6 +1097,7 @@ def test_train_classifier_refuses_a_checkpoint_of_a_model_with_a_dropout_set_aft
         SETTINGS,
         tmp_path,
         "final",
+        max_length=MAX_LENGTH,
     )
     model = _model()
     model.dropout.p = 0.3  # the dropout before the classification layer of BERT
@@ -1095,6 +1109,7 @@ def test_train_classifier_refuses_a_checkpoint_of_a_model_with_a_dropout_set_aft
             SETTINGS,
             tmp_path,
             "final",
+            max_length=MAX_LENGTH,
         )
 
 
@@ -1115,6 +1130,7 @@ def test_train_classifier_refuses_a_checkpoint_of_a_model_with_another_config(
             SETTINGS,
             tmp_path,
             "final",
+            max_length=MAX_LENGTH,
         )
 
 
@@ -1169,6 +1185,7 @@ def test_train_classifier_equals_the_v1_training_loop(tokenizer, tmp_path):
         settings,
         tmp_path,
         "final",
+        max_length=MAX_LENGTH,
     )
 
     reference = _model()
@@ -1207,8 +1224,7 @@ def test_train_classifier_equals_the_v1_training_loop(tokenizer, tmp_path):
 
 
 def test_encode_truncates_both_texts_to_max_length(tokenizer):
-    """Pairs are cut to max_length tokens, the longer text first; the default is 4 096."""
-    assert transformer_training.MAX_LENGTH == 4096
+    """Pairs are cut to max_length tokens, the longer text first."""
     max_length = 9
     # 10 + 6 words into 6 places - only longest_first cuts both texts (to 3 + 3)
     pair = [" ".join(["w1"] * 10), " ".join(["w2"] * 6)]
@@ -1272,6 +1288,7 @@ def test_resumed_bigbird_keeps_the_full_attention_of_the_killed_run(
         tmp_path / "reference",
         "final",
         validation_df=validation_df,
+        max_length=MAX_LENGTH,
     )
     optimizer_steps.update(done=0, crash_at=5)  # step 5 = the second step of epoch 2
     with pytest.raises(KeyboardInterrupt):
@@ -1284,6 +1301,7 @@ def test_resumed_bigbird_keeps_the_full_attention_of_the_killed_run(
             "final",
             validation_df=validation_df,
             checkpoint_minutes=0,
+            max_length=MAX_LENGTH,
         )
     # the switch happened - without it the test would pass with a lost attention mode too
     assert reference_model.base_model.attention_type == "original_full"
@@ -1297,6 +1315,7 @@ def test_resumed_bigbird_keeps_the_full_attention_of_the_killed_run(
         "final",
         validation_df=validation_df,
         checkpoint_minutes=0,
+        max_length=MAX_LENGTH,
     )
     assert _same_weights(resumed_model, reference_model)
 
@@ -1306,7 +1325,10 @@ def test_score_pairs_scores_bigbird_in_its_configured_attention(tokenizer):
     short_pair_df = pd.DataFrame([{"id": "short", "same": True, "pair": ["w1", "w2"]}])
     long_pair_df = _pairs(1, offset=1)  # 15 tokens, block-sparse
     alone_df = transformer_training.score_pairs(
-        _bigbird_model(), tokenizer, long_pair_df
+        _bigbird_model(),
+        tokenizer,
+        long_pair_df,
+        max_length=MAX_LENGTH,
     )
     full_model = _bigbird_model()
     full_model.base_model.set_attention_type("original_full")
@@ -1324,6 +1346,7 @@ def test_score_pairs_scores_bigbird_in_its_configured_attention(tokenizer):
         model,
         tokenizer,
         pd.concat([short_pair_df, long_pair_df], ignore_index=True),
+        max_length=MAX_LENGTH,
     )
     assert both_df["score"][1] == alone_df["score"][0]
     assert model.base_model.attention_type == "original_full"
@@ -1336,7 +1359,12 @@ def test_score_pairs_leaves_the_random_state_unchanged(tokenizer):
         "original_full"
     )  # scoring switches it to block-sparse and back
     rng_state = torch.get_rng_state()
-    transformer_training.score_pairs(model, tokenizer, _pairs(1, offset=1))
+    transformer_training.score_pairs(
+        model,
+        tokenizer,
+        _pairs(1, offset=1),
+        max_length=MAX_LENGTH,
+    )
     assert torch.equal(torch.get_rng_state(), rng_state)
 
 
@@ -1359,7 +1387,10 @@ def test_score_pairs_scores_one_pair_at_a_time(tokenizer):
     pairs_df.at[1, "pair"] = ["w1 w2", "w3"]  # 6 tokens, the others 15
     calls = []
     transformer_training.score_pairs(
-        _forward_recording_model(calls), tokenizer, pairs_df
+        _forward_recording_model(calls),
+        tokenizer,
+        pairs_df,
+        max_length=MAX_LENGTH,
     )
     assert [shape for shape, _ in calls] == [(1, 15), (1, 6), (1, 15)]
 
@@ -1377,6 +1408,14 @@ def test_score_pairs_cuts_every_pair_at_max_length(tokenizer):
         max_length=max_length,
     )
     assert [shape for shape, _ in calls] == [(1, 9), (1, 6), (1, 9)]
+
+
+@pytest.mark.parametrize("function_name", ["score_pairs", "train_classifier"])
+def test_max_length_has_no_default(function_name):
+    """The caller states the token limit - a default above a model's limit crashes it."""
+    function = getattr(transformer_training, function_name)
+    parameter = inspect.signature(function).parameters["max_length"]
+    assert parameter.default is inspect.Parameter.empty
 
 
 def test_train_classifier_cuts_every_batch_at_max_length(tokenizer, tmp_path):
@@ -1402,7 +1441,10 @@ def test_score_pairs_builds_no_gradients(tokenizer):
     """Scoring runs without autograd - a kept computation graph of 4 096 tokens would fill the GPU memory."""
     calls = []
     transformer_training.score_pairs(
-        _forward_recording_model(calls), tokenizer, _pairs(2)
+        _forward_recording_model(calls),
+        tokenizer,
+        _pairs(2),
+        max_length=MAX_LENGTH,
     )
     assert [grad_enabled for _, grad_enabled in calls] == [False, False]
 

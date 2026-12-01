@@ -30,8 +30,6 @@ from avcore.data import RANDOM_STATE
 
 logger = logging.getLogger(__name__)
 
-# v1 limit of all three transformers (ModernBERT could take 8 192)
-MAX_LENGTH = 4096
 CHECKPOINT_FILE = "checkpoint.pt"
 CHECKPOINT_MINUTES = 60
 TRAINING_SECONDS_ATTR = "training_seconds"
@@ -114,7 +112,7 @@ def score_pairs(
     tokenizer: PreTrainedTokenizerBase,
     pairs_df: pd.DataFrame,
     *,
-    max_length: int = MAX_LENGTH,
+    max_length: int,
 ) -> pd.DataFrame:
     """Score every pair alone, as v1 did, without gradients.
 
@@ -122,7 +120,8 @@ def score_pairs(
         model: Classifier with 2 labels, 0 = different author, 1 = same author.
         tokenizer: Tokenizer of the model.
         pairs_df: Rows with id, same and pair (the two texts).
-        max_length: Tokens of a pair kept by the tokenizer, at most the limit of the model.
+        max_length: Tokens of a pair kept by the tokenizer, at most the position limit of the
+            model (e.g. 512 for BERT, 4096 for Longformer).
 
     Returns:
         One row per pair, in order, with id, same, score (softmax probability of "same author")
@@ -462,7 +461,7 @@ def train_classifier(
     trial: optuna.Trial | None = None,
     checkpoint_minutes: float = CHECKPOINT_MINUTES,
     on_step: Callable[..., None] | None = None,
-    max_length: int = MAX_LENGTH,
+    max_length: int,
 ) -> TrainingResult:
     """Fine-tune the classifier with AdamW and a linear warmup schedule, resuming a checkpoint.
 
@@ -486,7 +485,8 @@ def train_classifier(
         on_step: Called after every step with force (True at the last step of an epoch), epoch,
             n_epochs, step, n_steps and loss (the running mean of the epoch); it must not
             touch the model or a random generator.
-        max_length: Tokens of a pair kept by the tokenizer, at most the limit of the model.
+        max_length: Tokens of a pair kept by the tokenizer, at most the position limit of the
+            model (e.g. 512 for BERT, 4096 for Longformer).
 
     Returns:
         The losses, the pruning F1 values, the last validation scores and the training time.
