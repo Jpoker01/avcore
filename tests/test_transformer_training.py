@@ -198,7 +198,7 @@ def test_train_classifier_follows_the_linear_warmup_schedule(
     tmp_path,
     optimizer_steps,
 ):
-    """Warmup over the first half of the 6 steps from 0, then linear decay - as v1."""
+    """Warmup over the first half of the 6 steps from 0, then linear decay."""
     settings = transformer_training.TrainingSettings(
         1e-3,
         0.01,
@@ -217,7 +217,7 @@ def test_train_classifier_reports_the_weighted_f1_at_argmax_of_every_epoch(
     tmp_path,
     monkeypatch,
 ):
-    """Each epoch's pruning F1 is the weighted F1 of that epoch's argmax labels (v1); the last scores are returned."""
+    """Each epoch's pruning F1 is the weighted F1 of that epoch's argmax labels; the last scores are returned."""
     validation_df = _pairs(
         5,
         offset=1,
@@ -278,7 +278,7 @@ def test_train_classifier_reports_the_mean_loss_of_every_epoch(tokenizer, tmp_pa
 
 
 def test_epoch_order_changes_every_epoch():
-    """Every epoch is shuffled anew, as with the v1 DataLoader; the same epoch always the same way."""
+    """Every epoch is shuffled anew, as with a shuffling DataLoader; the same epoch always the same way."""
     first = transformer_training._epoch_order(20, seed=42, epoch=0)
     assert sorted(first) == list(range(20))
     assert first == transformer_training._epoch_order(20, seed=42, epoch=0)
@@ -481,7 +481,7 @@ def test_repeated_trial_gets_the_pruning_decisions_of_an_uninterrupted_study(
     tmp_path,
     monkeypatch,
 ):
-    """Killed before the pruning decision of its last epoch, a repeated trial is still pruned (v1 pruner)."""
+    """Killed before the pruning decision of its last epoch, a repeated trial is still pruned."""
     # scripted pruning F1 per position and epoch - position 1 is pruned after epoch 2, its last
     scripted_f1s = {0: [0.5, 0.6], 1: [0.5, 0.4]}
     computed = {0: 0, 1: 0}
@@ -725,7 +725,7 @@ def test_train_classifier_refuses_a_checkpoint_of_another_tokenization(
 
 
 def test_checkpoints_are_written_every_hour():
-    """CHECKPOINT_MINUTES is 60 - the interval the thesis states."""
+    """CHECKPOINT_MINUTES is 60 - one checkpoint per hour by default."""
     assert transformer_training.CHECKPOINT_MINUTES == 60
 
 
@@ -1054,7 +1054,7 @@ def test_trial_pruned_in_the_replay_stores_the_time_of_the_killed_run(
             validation_df=_pairs(4, offset=2),
             trial=killed_trial,
         )
-    fake_clock["now"] += 5000  # the pod was down - that time does not count
+    fake_clock["now"] += 5000  # the process was down - that time does not count
     study, repeated_trial = _new_trial(_PruneAfterEpoch(pruned_epoch))
     restart_time = fake_clock["now"]
     with pytest.raises(optuna.TrialPruned):
@@ -1147,7 +1147,7 @@ def test_train_classifier_refuses_a_checkpoint_of_the_same_key_with_other_trial_
     tokenizer,
     tmp_path,
 ):
-    """The same position with other trial hyperparameters (e.g. a dropout the notebook sets) raises."""
+    """The same position with other trial hyperparameters (e.g. another dropout) raises."""
     validation_df = _pairs(4, offset=2)
     _train(
         tokenizer,
@@ -1166,8 +1166,8 @@ def test_train_classifier_refuses_a_checkpoint_of_the_same_key_with_other_trial_
         )
 
 
-def test_train_classifier_equals_the_v1_training_loop(tokenizer, tmp_path):
-    """The weights of v1 cell 48 (AdamW, warmup, zero_grad - backward - step - scheduler.step) in the seeded order."""
+def test_train_classifier_equals_a_plain_training_loop(tokenizer, tmp_path):
+    """The weights of a plain loop (AdamW, warmup, zero_grad - backward - step - scheduler.step) in the seeded order."""
     train_df = _pairs(8)
     train_df.at[2, "pair"] = [" ".join(["w1"] * 10), " ".join(["w2"] * 8)]
     settings = transformer_training.TrainingSettings(
@@ -1382,7 +1382,7 @@ def _forward_recording_model(calls):
 
 
 def test_score_pairs_scores_one_pair_at_a_time(tokenizer):
-    """Every pair is one forward pass of its own length, without padding - as v1."""
+    """Every pair is one forward pass of its own length, without padding."""
     pairs_df = _pairs(3, offset=1)
     pairs_df.at[1, "pair"] = ["w1 w2", "w3"]  # 6 tokens, the others 15
     calls = []
