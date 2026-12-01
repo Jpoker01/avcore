@@ -359,7 +359,7 @@ def test_check_study_settings_never_writes_into_the_file(tmp_path: Path) -> None
 
 
 def test_check_study_settings_rejects_trials_without_settings(tmp_path: Path) -> None:
-    """A study that holds trials but no settings was not started by the notebook."""
+    """A study that holds trials but no settings was not started by this code."""
     study_path = tmp_path / "optuna_study_foreign.db"
     settings = {"n_trials": 12}
     study = tuning.open_study(study_path, seed=SEED)
@@ -449,14 +449,14 @@ def test_store_study_settings_keeps_the_first_settings(tmp_path: Path) -> None:
 
 def test_find_finished_run_without_a_folder_is_false(tmp_path: Path) -> None:
     """Without a result folder the run is not finished."""
-    run_dir = tmp_path / "run_v2"
+    run_dir = tmp_path / "run"
     params = {"seed": 42}
     assert runs.find_finished_run(run_dir, params) is False
 
 
 def test_find_finished_run_with_the_saved_params_is_true(tmp_path: Path) -> None:
     """A result folder with the same params marks a finished run."""
-    run_dir = tmp_path / "run_v2"
+    run_dir = tmp_path / "run"
     saved_params = {"seed": "42", "final_epochs": "2"}
     params = {"seed": 42, "final_epochs": 2}
     write_run_dir(run_dir, saved_params)
@@ -476,7 +476,7 @@ def test_store_study_settings_rejects_a_setting_whose_text_is_not_stable(
 
 def test_find_finished_run_compares_only_the_given_params(tmp_path: Path) -> None:
     """Before the tuning only a part of the params is known - the rest is not compared."""
-    run_dir = tmp_path / "run_v2"
+    run_dir = tmp_path / "run"
     saved_params = {"seed": "42", "final_epochs": "2"}
     known_params = {"seed": 42}
     write_run_dir(run_dir, saved_params)
@@ -485,7 +485,7 @@ def test_find_finished_run_compares_only_the_given_params(tmp_path: Path) -> Non
 
 def test_find_finished_run_with_other_params_raises(tmp_path: Path) -> None:
     """A result folder of other params stops the run and names the difference."""
-    run_dir = tmp_path / "run_v2"
+    run_dir = tmp_path / "run"
     saved_params = {"seed": "42", "final_epochs": "2"}
     params = {"seed": 42, "final_epochs": 3}
     write_run_dir(run_dir, saved_params)
@@ -495,7 +495,7 @@ def test_find_finished_run_with_other_params_raises(tmp_path: Path) -> None:
 
 def test_find_finished_run_with_a_param_the_folder_lacks_raises(tmp_path: Path) -> None:
     """A result folder without one of the given params is not this run."""
-    run_dir = tmp_path / "run_v2"
+    run_dir = tmp_path / "run"
     saved_params = {"seed": "42"}
     params = {"seed": 42, "final_epochs": 2}
     write_run_dir(run_dir, saved_params)
@@ -505,7 +505,7 @@ def test_find_finished_run_with_a_param_the_folder_lacks_raises(tmp_path: Path) 
 
 def test_find_finished_run_without_a_params_file_raises(tmp_path: Path) -> None:
     """A folder of the run name without a params file is not a finished run."""
-    run_dir = tmp_path / "run_v2"
+    run_dir = tmp_path / "run"
     run_dir.mkdir()
     params = {"seed": 42}
     with pytest.raises(RuntimeError, match="is not a finished run folder"):
@@ -516,9 +516,9 @@ def test_remove_unfinished_run_dir_removes_only_the_partial_folder(
     tmp_path: Path,
 ) -> None:
     """The half-written folder goes; the finished folder and every other folder stay."""
-    run_dir = tmp_path / "run_v2"
-    partial_dir = tmp_path / "run_v2.partial"
-    other_dir = tmp_path / "other_v2"
+    run_dir = tmp_path / "run"
+    partial_dir = tmp_path / "run.partial"
+    other_dir = tmp_path / "other"
     for folder in (run_dir, partial_dir, other_dir):
         folder.mkdir()
         (folder / "metrics.json").write_text("{}", encoding="utf-8")
@@ -532,7 +532,7 @@ def test_remove_unfinished_run_dir_without_a_partial_folder_does_nothing(
     tmp_path: Path,
 ) -> None:
     """A run that was never killed inside a save has nothing to remove."""
-    run_dir = tmp_path / "run_v2"
+    run_dir = tmp_path / "run"
     runs.remove_unfinished_run_dir(run_dir)
     assert list(tmp_path.iterdir()) == []
 

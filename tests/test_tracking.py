@@ -1,6 +1,9 @@
 import hashlib
+import importlib.machinery
 import os
 import subprocess
+import sys
+import types
 from pathlib import Path
 from unittest import mock
 
@@ -123,6 +126,22 @@ def test_collect_run_context_records_commit_lock_and_data_hashes(project_dir, tm
     }
     assert expected_keys <= run_context.environment.keys()
     assert "pandas" in run_context.packages
+
+
+def _cuda_not_available() -> bool:
+    """The answer of torch.cuda.is_available on a machine without a GPU."""
+    return False
+
+
+def test_gpu_params_record_none_for_a_cpu_build_of_torch(monkeypatch):
+    """A CPU build of torch has no CUDA version, so the context records "none", not "None"."""
+    cpu_torch = types.ModuleType("torch")
+    cpu_torch.__spec__ = importlib.machinery.ModuleSpec("torch", None)
+    cpu_torch.version = types.SimpleNamespace(cuda=None)
+    cpu_torch.cuda = types.SimpleNamespace(is_available=_cuda_not_available)
+    monkeypatch.setitem(sys.modules, "torch", cpu_torch)
+    params = tracking._gpu_params()
+    assert params["cuda_version"] == "none"
 
 
 @pytest.mark.parametrize("change", ["modified", "untracked"])
