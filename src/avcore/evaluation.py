@@ -106,7 +106,7 @@ def evaluate_classification_thresholds(
 
     rows = []
     for threshold in thresholds:
-        y_pred = (scores >= threshold).astype(int)
+        y_pred = (scores >= threshold).astype("int64")
         metrics = evaluate_results(y_true, y_pred)
         rows.append(
             {
