@@ -1,4 +1,4 @@
-"""Run records of the v2 experiments - context, local result files and their MLflow upload."""
+"""Run records of experiments - context, local result files and their MLflow upload."""
 
 import hashlib
 import importlib.metadata
@@ -8,6 +8,7 @@ import math
 import numbers
 import os
 import platform
+import posixpath
 import re
 import subprocess
 from collections.abc import Mapping, Sequence
@@ -21,13 +22,10 @@ import pandas as pd
 from dotenv import load_dotenv
 from matplotlib.figure import Figure
 
-EXPERIMENT_NAME = "/Shared/JP_authorship_verification_dt_v2"
-SMOKE_EXPERIMENT_NAME = f"{EXPERIMENT_NAME}_smoke"
-
 # 0 = different author, 1 = same author; score: higher = more likely the same author
 PREDICTION_COLUMNS = ["id", "same", "score", "pred"]
-PREDICTION_TABLES = ["predictions-test", "predictions-validation"]
 PACKAGES = [
+    "avcore",
     "scikit-learn",
     "xgboost",
     "optuna",
@@ -38,13 +36,11 @@ PACKAGES = [
     "transformers",
 ]
 DATABRICKS_VARIABLES = ["DATABRICKS_HOST", "DATABRICKS_TOKEN"]
-PACKAGE_DIR = Path(__file__).resolve().parent
 
-# MLflow limits keys to 250 characters; values to 250 as our own guard - no text in a param
+# the limits of MLflow for a key and for a param value
 MAX_KEY_LENGTH = 250
-MAX_PARAM_LENGTH = 250
-# a PAN text has about 21 000 characters, ids and hyperparameter values far fewer
-MAX_TABLE_TEXT_LENGTH = 100
+MAX_PARAM_LENGTH = 6000
+
 _KEY_PATTERN = re.compile(r"[\w./\- ]+")
 _FILE_NAME_PATTERN = re.compile(r"[\w.-]+")
 
@@ -53,7 +49,7 @@ PACKAGES_FILE = "packages.json"
 PARAMS_FILE = "params.json"
 METRICS_FILE = "metrics.json"
 MANIFEST_FILE = "manifest.json"
-MANIFEST_TAG = "dt.manifest_sha256"
+MANIFEST_TAG = "avcore.manifest_sha256"
 
 
 @dataclass(frozen=True)
@@ -69,15 +65,26 @@ class RunContext:
     packages: dict[str, str]
 
 
-def _git(project_dir: Path, *args: str) -> str:
-    """Run a read-only git command in project_dir and return its stripped output."""
-    result = subprocess.run(
-        ["git", "-C", str(project_dir), *args], capture_output=True, text=True
-    )
-    if result.returncode != 0:
-        raise RuntimeError(f"git {' '.join(args)} failed: {result.stderr.strip()}")
+def _commit(project_dir: Path) -> str:
+    """Return the HEAD commit of the git repo around project_dir, or "none" without one."""
+    command = ["git", "-C", str(project_dir), "rev-parse", "HEAD"]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True,
+                                check=True)
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        # git is not installed, or project_dir is not inside a repo with a commit
+        return "none"
     return result.stdout.strip()
 
+
+def _lock_sha256(project_dir: Path) -> str:
+    """Return the sha256 of uv.lock in project_dir, or "none" without the file."""
+    lock_path = project_dir / "uv.lock"
+    if not lock_path.is_file():
+        return "none"
+    # the same lock hashes the same on Windows (CRLF checkout) and Linux
+    lock_bytes = lock_path.read_bytes().replace(b"\r\n", b"\n")
+    return hashlib.sha256(lock_bytes).hexdigest()
 
 def _sha256(path: Path) -> str:
     """Return the sha256 hex digest of a file, read in chunks."""
@@ -108,7 +115,7 @@ def _gpu_params() -> dict[str, str]:
         "gpu_name": "none",
         "gpu_vram_gb": "none",
     }
-    # the default group has no torch, the traditional notebooks run without it
+    # torch is an optional extra
     if importlib.util.find_spec("torch") is None:
         return params
 
@@ -123,52 +130,30 @@ def _gpu_params() -> dict[str, str]:
         params["gpu_vram_gb"] = str(round(properties.total_memory / 1024**3, 2))
     return params
 
-
-def _check_repo(project_dir: Path, package_dir: Path) -> None:
-    """Raise RuntimeError unless the repo is committed, pushed and the source of avcore."""
-    status = _git(project_dir, "status", "--porcelain=v1", "--untracked-files=all")
-    if status:
-        raise RuntimeError(f"The repo has uncommitted changes:\n{status}")
-    if not _git(project_dir, "branch", "--remotes", "--contains", "HEAD"):
-        raise RuntimeError("HEAD is not on any remote branch - push it first.")
-    if not package_dir.resolve().is_relative_to(project_dir.resolve()):
-        raise RuntimeError(
-            f"avcore is imported from {package_dir}, not from {project_dir}."
-        )
-
-
 def collect_run_context(
     project_dir: Path,
     data_paths: Sequence[Path],
-    *,
-    package_dir: Path = PACKAGE_DIR,
 ) -> RunContext:
     """Collect the commit, lock and data hashes, versions and hardware of a run.
 
-    Call it once at the top of a notebook (it hashes every data file).
+    Call it once at the start of a run (it hashes every data file).
 
     Args:
-        project_dir: The experiments folder of the repo (holds uv.lock).
+        project_dir: Folder of the run; its git commit and the hash of its uv.lock are
+            recorded when they exist, "none" otherwise.
         data_paths: Every data file the run reads.
-        package_dir: Folder avcore is imported from, has to lie inside project_dir.
 
     Returns:
         The run context.
 
     Raises:
-        RuntimeError: If the repo is not clean, not pushed or not the source of avcore.
         ValueError: If two data files share a file name.
     """
-    _check_repo(project_dir, package_dir)
     names = [path.name for path in data_paths]
     if len(set(names)) != len(names):
         raise ValueError(f"Data file names are not unique: {names}")
 
-    # the same lock hashes the same on Windows (CRLF checkout) and Linux
-    lock_bytes = (project_dir / "uv.lock").read_bytes().replace(b"\r\n", b"\n")
     environment = {
-        "commit": _git(project_dir, "rev-parse", "HEAD"),
-        "uv_lock_sha256": hashlib.sha256(lock_bytes).hexdigest(),
         "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "python_version": platform.python_version(),
         "platform": platform.platform(),
@@ -197,6 +182,9 @@ def _check_key(kind: str, key: object) -> None:
         )
     if not _KEY_PATTERN.fullmatch(key):
         raise ValueError(f"{kind} key {key!r} has a character MLflow does not allow.")
+    # MLflow treats a key as a path, so it refuses "a/../b" or "/a" only at the upload
+    if posixpath.normpath(key) != key or key.startswith("/"):
+        raise ValueError(f"{kind} key {key!r} is not a plain path.")
 
 
 def _check_file_name(name: str) -> None:
@@ -206,50 +194,27 @@ def _check_file_name(name: str) -> None:
 
 
 def _is_plain_cell(value: object) -> bool:
-    """Return True for a number, a bool, a time, a missing value or a short string."""
-    if isinstance(value, str):
-        return len(value) <= MAX_TABLE_TEXT_LENGTH
+    """Return True for a string, a number, a bool, a time or a missing value."""
+    is_text = isinstance(value, str)
     # bool is a subclass of int, so True / False count as numbers too
     is_python_number = isinstance(value, (int, float))
-    # not np.generic - np.bytes_ is one too and would skip the length check
+    # not np.generic - np.bytes_ and np.void are ones too
     is_numpy_number = isinstance(value, (np.number, np.bool_))
     # an Optuna trials table holds start / end times and None for unfinished values
     is_time = isinstance(value, (pd.Timestamp, pd.Timedelta))
     is_missing = value is None or value is pd.NA or value is pd.NaT
-    return is_python_number or is_numpy_number or is_time or is_missing
+    return is_text or is_python_number or is_numpy_number or is_time or is_missing
 
 
 def _check_table(name: str, table_df: pd.DataFrame) -> None:
-    """Raise ValueError for a bad file name,
-    a cell that is not a number or a short string, or a bad prediction table.
-    """
+    """Raise ValueError for a bad file name or a cell that holds a list or an object."""
     _check_file_name(name)
     for column in table_df.columns:
         cells = [column, *table_df[column].astype(object)]
         if not all(_is_plain_cell(cell) for cell in cells):
             raise ValueError(
-                f"Table {name} column {str(column)[:20]!r} holds a list, an object or a long text."
+                f"Table {name} column {str(column)[:20]!r} holds a list or an object."
             )
-    if "prediction" in name:
-        _check_predictions(name, table_df)
-
-
-def _check_predictions(name: str, predictions_df: pd.DataFrame) -> None:
-    """Raise ValueError unless a prediction table has the agreed name, columns and values."""
-    if (
-        name not in PREDICTION_TABLES
-        or list(predictions_df.columns) != PREDICTION_COLUMNS
-    ):
-        raise ValueError(
-            f"Prediction table {name} has to be one of {PREDICTION_TABLES} with columns {PREDICTION_COLUMNS}."
-        )
-    if not predictions_df["id"].is_unique:
-        raise ValueError(f"Table {name} has repeated ids.")
-    if not predictions_df[["same", "pred"]].isin([0, 1]).all(axis=None):
-        raise ValueError(f"Table {name} has a same or pred value that is not 0 / 1.")
-    if not np.isfinite(predictions_df["score"].to_numpy(dtype=float)).all():
-        raise ValueError(f"Table {name} has a score that is not finite.")
-
 
 def _check_params(context: RunContext, params: Mapping[str, object]) -> None:
     """Raise ValueError if a param repeats a context key, has a bad key or is too long."""
@@ -262,7 +227,6 @@ def _check_params(context: RunContext, params: Mapping[str, object]) -> None:
             raise ValueError(
                 f"Param {key} is longer than {MAX_PARAM_LENGTH} characters."
             )
-
 
 def _check_metrics(metrics: Mapping[str, float]) -> None:
     """Raise ValueError if a metric has a bad key or is not a finite number."""
@@ -288,19 +252,19 @@ def write_run_files(
     The files go to run_dir.partial, which is renamed to run_dir once complete.
 
     Args:
-        run_dir: Absolute folder that does not exist yet; its name is the run name and contains "_v2".
+        run_dir: Absolute folder that does not exist yet; its name is the run name.
         context: Output of collect_run_context.
         params: Hyperparameters and settings, at most MAX_PARAM_LENGTH characters each.
         metrics: Finite numbers.
-        tables: Saved as <name>.csv; prediction tables are PREDICTION_TABLES with PREDICTION_COLUMNS.
+        tables: Saved as <name>.csv; a cell holds a string, a number, a time or nothing.
         figures: Saved as <name>.png.
 
     Raises:
         FileExistsError: If run_dir or run_dir.partial already exists.
         ValueError: If any input fails a check (nothing is written then).
     """
-    if not run_dir.is_absolute() or "_v2" not in run_dir.name:
-        raise ValueError(f"Run folder {run_dir} has to be absolute and contain _v2.")
+    if not run_dir.is_absolute():
+        raise ValueError(f"Run folder {run_dir} has to be absolute.")
     _check_file_name(run_dir.name)
     _check_params(context, params)
     _check_metrics(metrics)
@@ -338,27 +302,29 @@ def write_run_files(
     partial_dir.rename(run_dir)
 
 
-def connect_tracking(env_path: Path, tracking_uri: str = "databricks") -> None:
-    """Point MLflow at the tracking server, with the credentials from the .env file.
+def connect_tracking(tracking_uri: str, *, env_path: Path | None = None) -> None:
+    """Point MLflow at the tracking server, optionally with credentials from a .env file.
 
     Args:
-        env_path: The .env file with DATABRICKS_HOST and DATABRICKS_TOKEN.
-        tracking_uri: "databricks", or a local URI in the tests.
+        tracking_uri: Any MLflow tracking URI, e.g. "databricks" or "sqlite:///mlflow.db";
+            only "databricks" is checked for DATABRICKS_VARIABLES (token authentication),
+            a profile URI such as "databricks://<profile>" is not.
+        env_path: A .env file with the credentials, e.g. DATABRICKS_HOST and
+            DATABRICKS_TOKEN; None uses only the variables already set.
 
     Raises:
-        FileNotFoundError: If env_path does not exist.
+        FileNotFoundError: If env_path is given and does not exist.
         RuntimeError: If tracking_uri is "databricks" and a credential is missing.
     """
-    if not env_path.is_file():
-        raise FileNotFoundError(env_path)
-    # the .env file wins over a stale variable exported in the shell
-    load_dotenv(env_path, override=True)
+    if env_path is not None:
+        if not env_path.is_file():
+            raise FileNotFoundError(env_path)
+        # the .env file wins over a stale variable exported in the shell
+        load_dotenv(env_path, override=True)
     if tracking_uri == "databricks":
         missing = [name for name in DATABRICKS_VARIABLES if not os.environ.get(name)]
         if missing:
-            raise RuntimeError(f"Missing in {env_path.name}: {missing}")
-    # otherwise every run prints its URL, with the workspace host
-    os.environ["MLFLOW_SUPPRESS_PRINTING_URL_TO_STDOUT"] = "true"
+            raise RuntimeError(f"Missing Databricks credentials: {missing}")
     mlflow.set_tracking_uri(tracking_uri)
 
 
@@ -366,11 +332,11 @@ def log_run_files(run_dir: Path, experiment_name: str) -> str:
     """Upload a folder written by write_run_files as one MLflow run named after the folder.
 
     Calling it again for the same folder is safe: a finished upload returns its existing
-    run, a failed one is uploaded again as a new run (e.g. from dt when the Job pod had no network).
+    run, a failed one is uploaded again as a new run (e.g. after a run without network).
 
     Args:
         run_dir: Folder written by write_run_files.
-        experiment_name: EXPERIMENT_NAME or SMOKE_EXPERIMENT_NAME; has to exist already.
+        experiment_name: Name of an MLflow experiment that exists already.
 
     Returns:
         The MLflow run id.
