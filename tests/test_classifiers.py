@@ -399,6 +399,23 @@ def test_build_classifier_takes_another_search_space_and_fixed_params() -> None:
     assert actual_params["random_state"] is None
 
 
+def test_build_classifier_searched_param_wins_over_a_fixed_one() -> None:
+    """A searched hyperparameter that is also a built-in fixed one keeps the searched value."""
+    classifier_name = "xgboost"
+    search_space = {"n_estimators": ("int", 100, 1000)}
+    params = {"n_estimators": 900}
+    n_jobs = 1
+
+    classifier = build_classifier(
+        classifier_name,
+        params,
+        n_jobs=n_jobs,
+        search_space=search_space,
+    )
+
+    assert classifier.get_params()["n_estimators"] == 900
+
+
 def test_build_classifier_refuses_params_outside_the_given_search_space() -> None:
     """The built-in params of a classifier are refused when another search space is given."""
     classifier_name = "logistic_regression"
