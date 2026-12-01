@@ -395,6 +395,8 @@ def test_build_cleaned_datasets_needs_distinct_file_names(
     raw_dir = tmp_path / "raw"
     raw_dir.mkdir()
     raw_files = _write_raw_files(raw_dir)
+    # the file-name check comes before the raw-file check, so a missing raw file must not win
+    raw_files.train_pairs.unlink()
     output_dir = tmp_path / "processed"
     cleaned_paths = _cleaned_paths(output_dir)
     cleaned_paths["validation"] = tmp_path / shared_folder / "train.jsonl"
