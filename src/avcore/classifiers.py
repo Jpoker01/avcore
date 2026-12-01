@@ -156,6 +156,8 @@ def build_classifier(
     *,
     n_jobs: int,
     scaler: TransformerMixin | None = None,
+    search_space: Mapping[str, tuple] | None = None,
+    fixed_params: Mapping[str, object] | None = None,
 ) -> BaseEstimator:
     """Return an unfitted classifier with the searched and the fixed hyperparameters.
 
@@ -164,6 +166,8 @@ def build_classifier(
         params: The searched hyperparameters - exactly the names of its search space.
         n_jobs: Threads of a classifier of THREADED_CLASSIFIERS.
         scaler: Fitted on the fit pairs in front of the classifier when given (a copy of it).
+        search_space: The space params come from; None uses CLASSIFIER_SEARCH_SPACES.
+        fixed_params: Hyperparameters that are not searched; None uses CLASSIFIER_FIXED_PARAMS.
 
     Returns:
         The classifier, or a pipeline of the scaler and the classifier.
@@ -173,12 +177,16 @@ def build_classifier(
             hyperparameters (e.g. a vectorizer param of the best trial, or a missing one).
     """
     _check_name(classifier_name)
-    searched_names = sorted(CLASSIFIER_SEARCH_SPACES[classifier_name])
+    if search_space is None:
+        search_space = CLASSIFIER_SEARCH_SPACES[classifier_name]
+    if fixed_params is None:
+        fixed_params = CLASSIFIER_FIXED_PARAMS[classifier_name]
+    searched_names = sorted(search_space)
     if sorted(params) != searched_names:
         raise ValueError(
             f"{classifier_name} takes the params {searched_names}, not {sorted(params)}.",
         )
-    all_params = {**params, **CLASSIFIER_FIXED_PARAMS[classifier_name]}
+    all_params = {**params, **fixed_params}
     if classifier_name in THREADED_CLASSIFIERS:
         all_params["n_jobs"] = n_jobs
     classifier = CLASSIFIER_CLASSES[classifier_name](**all_params)
@@ -241,7 +249,7 @@ def predict_pairs(
 
     with prediction_settings:
         # predict returns bool for bool labels; 0 = different author, 1 = same author
-        pred = classifier.predict(pair_features).astype(int)
+        pred = classifier.predict(pair_features).astype("int64")
         if classifier_name in DECISION_FUNCTION_CLASSIFIERS:
             score = classifier.decision_function(pair_features)
         else:
@@ -281,7 +289,7 @@ def build_prediction_table(
     return pd.DataFrame(
         {
             "id": pairs_df["id"].to_numpy(),
-            "same": pairs_df["same"].astype(int).to_numpy(),
+            "same": pairs_df["same"].astype("int64").to_numpy(),
             "score": predictions.score,
             "pred": predictions.pred,
         },
