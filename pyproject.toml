@@ -1,6 +1,6 @@
 [project]
 name = "avcore"
-version = "0.1.0rc1"
+version = "0.1.0rc2"
 description = "Building blocks for authorship verification experiments - data loading, features, classifiers, tuning, tracking and evaluation"
 readme = "README.md"
 license = "Unlicense"

@@ -26,7 +26,7 @@ jobs:
         run: |
           version="$(uv version --short)"
           test "${GITHUB_REF_NAME#*-}" = "$version"
-          if [[ "$GITHUB_REF_NAME" == pypi-* && "$version" =~ (a|b|rc|dev)[0-9]+$ ]]; then
+          if [[ "$GITHUB_REF_NAME" == pypi-* && "$version" =~ (a|b|rc|dev)[0-9]+ ]]; then
             echo "A pypi- tag needs a final version, not $version"
             exit 1
           fi
