@@ -1,9 +1,4 @@
 import json
-from pathlib import Path
-
-import pandas as pd
-import pytest
-import json
 import sys
 from pathlib import Path
 from typing import NamedTuple
@@ -414,3 +409,26 @@ def test_build_cleaned_datasets_needs_distinct_file_names(
         )
     assert not output_dir.exists()
     assert not (tmp_path / "validation").exists()
+
+@pytest.mark.parametrize("validation_size", [0, None, 2.5])
+def test_build_cleaned_datasets_needs_a_whole_validation_size(
+    tmp_path: Path, validation_size: object
+) -> None:
+    """A validation size that is not a whole number of at least 1 stops the build before it writes."""
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    raw_files = _write_raw_files(raw_dir)
+    # the size check comes before the raw-file check, so a missing raw file must not win
+    raw_files.train_pairs.unlink()
+    output_dir = tmp_path / "processed"
+    cleaned_paths = _cleaned_paths(output_dir)
+    with pytest.raises(ValueError, match="validation_size"):
+        build_cleaned_datasets(
+            train_pairs_path=raw_files.train_pairs,
+            train_truth_path=raw_files.train_truth,
+            test_pairs_path=raw_files.test_pairs,
+            test_truth_path=raw_files.test_truth,
+            cleaned_paths=cleaned_paths,
+            validation_size=validation_size,
+        )
+    assert not output_dir.exists()

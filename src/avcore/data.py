@@ -246,7 +246,8 @@ def build_cleaned_datasets(
 
     Raises:
         ValueError: If cleaned_paths does not have exactly the keys train, validation and
-            test, or two splits share a file name.
+            test, two splits share a file name or validation_size is not a whole number of
+            at least 1.
         FileNotFoundError: If any of the 4 raw files is missing.
         FileExistsError: If any of the cleaned files already exists.
     """
@@ -258,6 +259,8 @@ def build_cleaned_datasets(
     file_names = {path.name for path in cleaned_paths.values()}
     if len(file_names) != 3:
         raise ValueError("Every split needs its own cleaned file name.")
+    if not isinstance(validation_size, int) or validation_size < 1:
+        raise ValueError("validation_size has to be a whole number of pairs, at least 1.")
     raw_paths = [train_pairs_path, train_truth_path, test_pairs_path, test_truth_path]
     # checked before any work, so a missing input or an old output stops the build
     # before anything is written
