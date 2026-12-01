@@ -250,8 +250,8 @@ def build_predictions(
     """Return the prediction table of every pair - same author when score >= threshold.
 
     Args:
-        pairs_df: The pairs that were scored, each id once.
-        scores_df: Scores of pairs_df with the columns id, same and score.
+        pairs_df: The pairs that were scored, with id and same, each id once.
+        scores_df: Scores of pairs_df with the columns id and score.
         threshold: Classification threshold.
 
     Returns:
@@ -269,11 +269,12 @@ def build_predictions(
         raise ValueError(
             "A score is NaN - it would be predicted as a different author.",
         )
+    # plain arrays, so the index of neither table decides the row order
     return pd.DataFrame(
         {
-            "id": scores_df["id"],
-            "same": scores_df["same"].astype("int64"),
-            "score": scores_df["score"],
-            "pred": (scores_df["score"] >= threshold).astype("int64"),
+            "id": pairs_df["id"].to_numpy(),
+            "same": pairs_df["same"].astype("int64").to_numpy(),
+            "score": scores_df["score"].to_numpy(),
+            "pred": (scores_df["score"] >= threshold).astype("int64").to_numpy(),
         },
     )
