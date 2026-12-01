@@ -130,6 +130,23 @@ def _gpu_params() -> dict[str, str]:
         params["gpu_vram_gb"] = str(round(properties.total_memory / 1024**3, 2))
     return params
 
+
+def _check_key(kind: str, key: object) -> None:
+    """Raise ValueError if a key is not a valid MLflow / Databricks key."""
+    if not isinstance(key, str):
+        raise ValueError(f"{kind} key {key!r} is not a string.")
+    if len(key) > MAX_KEY_LENGTH:
+        raise ValueError(
+            f"{kind} key {key[:20]!r}... is longer than {MAX_KEY_LENGTH} characters."
+        )
+    if not _KEY_PATTERN.fullmatch(key):
+        raise ValueError(f"{kind} key {key!r} has a character MLflow does not allow.")
+    # MLflow refuses "a/../b", "..", "." and "/a" as keys only at the upload
+    is_plain = posixpath.normpath(key) == key and not key.startswith("/")
+    if not is_plain or key in (".", "..") or key.startswith("../"):
+        raise ValueError(f"{kind} key {key!r} is not a plain path.")
+
+
 def collect_run_context(
     project_dir: Path,
     data_paths: Sequence[Path],
@@ -147,11 +164,15 @@ def collect_run_context(
         The run context.
 
     Raises:
-        ValueError: If two data files share a file name.
+        ValueError: If two data files share a file name, or a file name gives a key MLflow
+            refuses.
     """
     names = [path.name for path in data_paths]
     if len(set(names)) != len(names):
         raise ValueError(f"Data file names are not unique: {names}")
+    # the keys are uploaded only at the end of the run, so a bad name is refused now
+    for name in names:
+        _check_key("Param", f"data_sha256.{name}")
 
     environment = {
         "commit": _commit(project_dir),
@@ -172,21 +193,6 @@ def collect_run_context(
         for dist in importlib.metadata.distributions()
     }
     return RunContext(environment=environment, packages=dict(sorted(packages.items())))
-
-
-def _check_key(kind: str, key: object) -> None:
-    """Raise ValueError if a key is not a valid MLflow / Databricks key."""
-    if not isinstance(key, str):
-        raise ValueError(f"{kind} key {key!r} is not a string.")
-    if len(key) > MAX_KEY_LENGTH:
-        raise ValueError(
-            f"{kind} key {key[:20]!r}... is longer than {MAX_KEY_LENGTH} characters."
-        )
-    if not _KEY_PATTERN.fullmatch(key):
-        raise ValueError(f"{kind} key {key!r} has a character MLflow does not allow.")
-    # MLflow treats a key as a path, so it refuses "a/../b" or "/a" only at the upload
-    if posixpath.normpath(key) != key or key.startswith("/"):
-        raise ValueError(f"{kind} key {key!r} is not a plain path.")
 
 
 def _check_file_name(name: str) -> None:
