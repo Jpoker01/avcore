@@ -54,7 +54,7 @@ class PairsData(NamedTuple):
 
 
 def _pairs_data(n_pairs: int, seed: int) -> PairsData:
-    """Non-negative sparse pair features (MNB needs counts) with a bool label, as in the notebooks.
+    """Non-negative sparse pair features (MNB needs counts) with a bool label.
 
     Pair i is a same-author pair (True) when i is even; same pairs have larger values in the
     first five columns.
@@ -135,7 +135,7 @@ def test_classifier_tables_name_the_same_six_classifiers() -> None:
 
 
 def test_classifier_classes_are_the_agreed_classes() -> None:
-    """Every name builds the scikit-learn or XGBoost class the thesis names."""
+    """Every name builds the scikit-learn or XGBoost class it stands for."""
     expected_classes = {
         "multinomial_naive_bayes": MultinomialNB,
         "logistic_regression": LogisticRegression,
@@ -709,8 +709,8 @@ def test_prediction_table_is_accepted_by_write_run_files(
     table_df = build_prediction_table(pairs_df, predictions)
     fake_commit = "a" * 40
     context = tracking.RunContext(environment={"commit": fake_commit}, packages={})
-    # write_run_files takes only an absolute folder with _v2 in its name that does not exist
-    run_dir = tmp_path / "run_v2"
+    # write_run_files takes only an absolute folder that does not exist
+    run_dir = tmp_path / "run"
 
     tracking.write_run_files(
         run_dir,

@@ -1254,7 +1254,7 @@ def test_build_prediction_tables_pass_the_checks_of_the_run_folder(
         UNANSWERED_SCORE,
     )
     context = tracking.RunContext(environment={"commit": "abc"}, packages={})
-    run_dir = tmp_path / "run_v2"
+    run_dir = tmp_path / "run"
     tracking.write_run_files(
         run_dir,
         context=context,

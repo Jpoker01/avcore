@@ -642,7 +642,7 @@ def test_editing_the_returned_labels_leaves_the_token_counts_unchanged(
             sublinear_tf=sublinear_tf,
         )
 
-    # what a notebook may do with the labels of one trial
+    # what a caller may do with the labels of one trial
     first_label = features.fit_pairs_df.loc[0, "same"]
     features.fit_pairs_df.loc[0, "same"] = not first_label
     features.target_pairs_df["score"] = 0.5

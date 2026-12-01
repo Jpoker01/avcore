@@ -622,7 +622,7 @@ def test_build_isg_vectors_shuts_the_pool_down_when_the_build_fails(
     monkeypatch.setattr(graph, "ProcessPoolExecutor", recording_pool)
     monkeypatch.setattr(graph, "_to_matrix", failing_matrix)
 
-    # failure keeps the traceback and its frames alive, as a notebook kernel does
+    # failure keeps the traceback and its frames alive, as an interactive session does
     with pytest.raises(RuntimeError) as failure:
         build_isg_vectors(small_paths, vectors_dir, context, workers=1)
 
