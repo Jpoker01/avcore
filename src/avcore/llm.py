@@ -655,7 +655,7 @@ def build_prediction_tables(
         unanswered_score: Score of a pair without an answer.
 
     Returns:
-        The three tables; an answered pair has the score 1,0 (same author) or 0,0.
+        The three tables; an answered pair has the score 1.0 (same author) or 0.0.
 
     Raises:
         ValueError: If the answers are not exactly the pairs of pairs_df in their order, or the
